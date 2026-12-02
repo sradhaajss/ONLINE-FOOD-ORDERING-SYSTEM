@@ -1,0 +1,41 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.AuthDtos;
+import com.foodordering.dto.UserDto;
+import com.foodordering.model.User;
+import com.foodordering.service.AuthService;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
+
+    @PostMapping("/register")
+    public ResponseEntity<AuthDtos.AuthResponse> register(@Valid @RequestBody AuthDtos.RegisterRequest request) {
+        return ResponseEntity.ok(authService.register(request));
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<AuthDtos.AuthResponse> login(@Valid @RequestBody AuthDtos.LoginRequest request) {
+        return ResponseEntity.ok(authService.login(request));
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<AuthDtos.AuthResponse> me(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(authService.profile(user));
+    }
+
+    @PutMapping("/profile")
+    public ResponseEntity<UserDto> updateProfile(@AuthenticationPrincipal User user, @RequestBody User patch) {
+        return ResponseEntity.ok(authService.updateProfile(user.getId(), patch));
+    }
+}
