@@ -1,0 +1,46 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.CartDto;
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.service.CartService;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/cart")
+@PreAuthorize("hasAnyRole('CUSTOMER','ADMIN')")
+public class CartController {
+
+    private final CartService cartService;
+
+    public CartController(CartService cartService) {
+        this.cartService = cartService;
+    }
+
+    @GetMapping("/{customerId}")
+    public CartDto cart(@PathVariable Long customerId,
+                        @RequestParam(required = false) String coupon) {
+        return cartService.getCart(customerId, coupon);
+    }
+
+    @PostMapping
+    public CartDto add(@RequestBody MiscDtos.CartRequest request) {
+        return cartService.addItem(request.customerId, request.foodId, request.quantity);
+    }
+
+    @PutMapping("/item/{cartItemId}")
+    public CartDto updateQuantity(@PathVariable Long cartItemId, @RequestParam int quantity) {
+        return cartService.updateQuantity(cartItemId, quantity);
+    }
+
+    @DeleteMapping("/item/{cartItemId}")
+    public CartDto remove(@PathVariable Long cartItemId) {
+        return cartService.removeItem(cartItemId);
+    }
+
+    @DeleteMapping("/{customerId}")
+    public CartDto clear(@PathVariable Long customerId) {
+        cartService.clear(customerId);
+        return cartService.getCart(customerId, null);
+    }
+}
