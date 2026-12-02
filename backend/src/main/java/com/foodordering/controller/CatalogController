@@ -1,0 +1,65 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.FoodDto;
+import com.foodordering.dto.RestaurantDto;
+import com.foodordering.model.Category;
+import com.foodordering.service.CatalogService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/** Public browsing endpoints for restaurants, menus, foods and categories. */
+@RestController
+@RequestMapping("/api")
+public class CatalogController {
+
+    private final CatalogService catalogService;
+
+    public CatalogController(CatalogService catalogService) {
+        this.catalogService = catalogService;
+    }
+
+    @GetMapping("/restaurants")
+    public List<RestaurantDto> restaurants(@RequestParam(required = false) String q) {
+        return catalogService.listRestaurants(q);
+    }
+
+    @GetMapping("/restaurants/{id}")
+    public RestaurantDto restaurant(@PathVariable Long id) {
+        return catalogService.getRestaurant(id);
+    }
+
+    @GetMapping("/restaurants/{id}/menu")
+    public List<FoodDto> menu(@PathVariable Long id,
+                              @RequestParam(required = false) Long categoryId,
+                              @RequestParam(required = false) String q) {
+        return catalogService.menu(id, categoryId, q);
+    }
+
+    @GetMapping("/foods")
+    public List<FoodDto> foods(@RequestParam(required = false) String q,
+                               @RequestParam(required = false) Long categoryId,
+                               @RequestParam(required = false) Boolean veg) {
+        return catalogService.allFoods(q, categoryId, veg);
+    }
+
+    @GetMapping("/foods/popular")
+    public List<FoodDto> popular() {
+        return catalogService.popular();
+    }
+
+    @GetMapping("/foods/{id}")
+    public FoodDto food(@PathVariable Long id) {
+        return catalogService.getFood(id);
+    }
+
+    @GetMapping("/categories")
+    public List<Category> categories() {
+        return catalogService.categories();
+    }
+
+    @GetMapping("/health")
+    public String health() {
+        return "Online Food Ordering System API is running";
+    }
+}
