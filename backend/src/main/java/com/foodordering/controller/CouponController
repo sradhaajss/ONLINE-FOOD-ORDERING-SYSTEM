@@ -1,0 +1,28 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.repository.CouponRepository;
+import com.foodordering.service.DtoMapper;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/coupons")
+public class CouponController {
+
+    private final CouponRepository couponRepository;
+    private final DtoMapper mapper;
+
+    public CouponController(CouponRepository couponRepository, DtoMapper mapper) {
+        this.couponRepository = couponRepository;
+        this.mapper = mapper;
+    }
+
+    @GetMapping
+    public List<MiscDtos.CouponDto> active() {
+        return couponRepository.findByActiveTrue().stream().map(mapper::toCouponDto).toList();
+    }
+}
