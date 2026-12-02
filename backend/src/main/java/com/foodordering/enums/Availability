@@ -1,0 +1,8 @@
+package com.foodordering.enums;
+
+/** Stock-linked availability of a food item. */
+public enum Availability {
+    AVAILABLE,
+    LOW_STOCK,
+    OUT_OF_STOCK
+}
