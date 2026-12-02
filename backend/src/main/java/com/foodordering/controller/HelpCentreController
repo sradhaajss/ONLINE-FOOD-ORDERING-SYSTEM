@@ -1,0 +1,38 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.service.HelpCentreService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/faqs")
+public class HelpCentreController {
+
+    private final HelpCentreService helpCentreService;
+
+    public HelpCentreController(HelpCentreService helpCentreService) {
+        this.helpCentreService = helpCentreService;
+    }
+
+    @GetMapping
+    public List<MiscDtos.FaqDto> faqs(@RequestParam(required = false) String category,
+                                      @RequestParam(required = false) String q) {
+        return helpCentreService.faqs(category, q);
+    }
+
+    @GetMapping("/categories")
+    public List<MiscDtos.FaqCategoryDto> categories() {
+        return helpCentreService.categories();
+    }
+
+    /** Context-aware support panel for the Help Centre. */
+    @GetMapping("/support")
+    public Map<String, Object> support(@RequestParam(required = false) Long customerId,
+                                       @RequestParam(required = false) Long orderId,
+                                       @RequestParam(required = false) Long foodId) {
+        return helpCentreService.support(customerId, orderId, foodId);
+    }
+}
