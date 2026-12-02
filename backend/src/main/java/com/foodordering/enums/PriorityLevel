@@ -1,0 +1,14 @@
+package com.foodordering.enums;
+
+/** Human-readable band derived from the numeric priority score. */
+public enum PriorityLevel {
+    HIGH,
+    MEDIUM,
+    LOW;
+
+    public static PriorityLevel fromScore(int score) {
+        if (score >= 75) return HIGH;
+        if (score >= 50) return MEDIUM;
+        return LOW;
+    }
+}
