@@ -1,0 +1,8 @@
+package com.foodordering.enums;
+
+/** Simulated payment methods. No real gateway is involved. */
+public enum PaymentMethod {
+    UPI,
+    CARD,
+    COD
+}
