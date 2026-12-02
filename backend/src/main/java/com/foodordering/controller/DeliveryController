@@ -1,0 +1,55 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.dto.OrderDtos;
+import com.foodordering.enums.AgentStatus;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.model.User;
+import com.foodordering.service.DeliveryService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/delivery")
+public class DeliveryController {
+
+    private final DeliveryService deliveryService;
+
+    public DeliveryController(DeliveryService deliveryService) {
+        this.deliveryService = deliveryService;
+    }
+
+    /** Profile of the signed-in agent. */
+    @GetMapping("/me")
+    public MiscDtos.AgentDto me(@AuthenticationPrincipal User user) {
+        return deliveryService.agentByUser(user.getId());
+    }
+
+    @GetMapping("/agents")
+    public List<MiscDtos.AgentDto> agents() {
+        return deliveryService.allAgents();
+    }
+
+    @GetMapping("/{agentId}/assigned")
+    public List<OrderDtos.OrderDto> assigned(@PathVariable Long agentId) {
+        return deliveryService.activeAssignments(agentId);
+    }
+
+    @GetMapping("/{agentId}/completed")
+    public List<OrderDtos.OrderDto> completed(@PathVariable Long agentId) {
+        return deliveryService.completedDeliveries(agentId);
+    }
+
+    @PutMapping("/{orderId}/status")
+    public OrderDtos.OrderDto advance(@PathVariable Long orderId, @RequestBody Map<String, String> body) {
+        return deliveryService.advance(orderId, OrderStatus.valueOf(body.get("status")));
+    }
+
+    @PutMapping("/agents/{agentId}/availability")
+    public MiscDtos.AgentDto availability(@PathVariable Long agentId, @RequestBody Map<String, String> body) {
+        return deliveryService.setAvailability(agentId, AgentStatus.valueOf(body.get("status")));
+    }
+}
