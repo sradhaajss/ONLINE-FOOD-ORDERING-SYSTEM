@@ -1,0 +1,91 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.FoodDto;
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.dto.OrderDtos;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.service.CatalogService;
+import com.foodordering.service.DashboardService;
+import com.foodordering.service.OrderService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+/** Everything the restaurant dashboard needs: menu, stock, orders, smart queue. */
+@RestController
+@RequestMapping("/api/restaurant")
+public class RestaurantOpsController {
+
+    private final CatalogService catalogService;
+    private final OrderService orderService;
+    private final DashboardService dashboardService;
+
+    public RestaurantOpsController(CatalogService catalogService, OrderService orderService,
+                                   DashboardService dashboardService) {
+        this.catalogService = catalogService;
+        this.orderService = orderService;
+        this.dashboardService = dashboardService;
+    }
+
+    @GetMapping("/{restaurantId}/dashboard")
+    public Map<String, Object> dashboard(@PathVariable Long restaurantId) {
+        return dashboardService.restaurantDashboard(restaurantId);
+    }
+
+    @GetMapping("/{restaurantId}/orders")
+    public List<OrderDtos.OrderDto> orders(@PathVariable Long restaurantId,
+                                           @RequestParam(required = false) OrderStatus status) {
+        return orderService.restaurantOrders(restaurantId, status);
+    }
+
+    /** Smart Order Queue - suggested cooking order, highest priority first. */
+    @GetMapping("/{restaurantId}/queue")
+    public List<OrderDtos.OrderDto> smartQueue(@PathVariable Long restaurantId) {
+        return orderService.smartQueue(restaurantId);
+    }
+
+    @PutMapping("/orders/{orderId}/priority")
+    public OrderDtos.OrderDto overridePriority(@PathVariable Long orderId,
+                                               @RequestBody OrderDtos.PriorityOverrideRequest request) {
+        return orderService.overridePriority(orderId, request.manualPriority);
+    }
+
+    @PutMapping("/orders/{orderId}/assign")
+    public OrderDtos.OrderDto retryAssignment(@PathVariable Long orderId) {
+        return orderService.retryAssignment(orderId);
+    }
+
+    /* --------------------------- menu and stock --------------------------- */
+
+    @GetMapping("/{restaurantId}/menu")
+    public List<FoodDto> menu(@PathVariable Long restaurantId) {
+        return catalogService.menu(restaurantId, null, null);
+    }
+
+    @PostMapping("/{restaurantId}/menu")
+    public FoodDto addFood(@PathVariable Long restaurantId, @RequestBody MiscDtos.FoodRequest request) {
+        return catalogService.createFood(restaurantId, request);
+    }
+
+    @PutMapping("/menu/{foodId}")
+    public FoodDto updateFood(@PathVariable Long foodId, @RequestBody MiscDtos.FoodRequest request) {
+        return catalogService.updateFood(foodId, request);
+    }
+
+    @PutMapping("/menu/{foodId}/stock")
+    public FoodDto updateStock(@PathVariable Long foodId, @RequestBody MiscDtos.StockRequest request) {
+        return catalogService.updateStock(foodId, request);
+    }
+
+    @DeleteMapping("/menu/{foodId}")
+    public Map<String, String> deactivate(@PathVariable Long foodId) {
+        catalogService.deactivateFood(foodId);
+        return Map.of("message", "Dish removed from the menu");
+    }
+
+    @GetMapping("/{restaurantId}/low-stock")
+    public List<FoodDto> lowStock(@PathVariable Long restaurantId) {
+        return catalogService.lowStock(restaurantId);
+    }
+}
