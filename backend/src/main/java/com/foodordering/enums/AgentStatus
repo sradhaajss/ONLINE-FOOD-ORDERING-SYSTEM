@@ -1,0 +1,9 @@
+package com.foodordering.enums;
+
+/** Working state of a delivery agent. */
+public enum AgentStatus {
+    AVAILABLE,
+    ASSIGNED,
+    OUT_FOR_DELIVERY,
+    OFFLINE
+}
