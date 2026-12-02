@@ -1,0 +1,28 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.service.ReviewService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/reviews")
+public class ReviewController {
+
+    private final ReviewService reviewService;
+
+    public ReviewController(ReviewService reviewService) {
+        this.reviewService = reviewService;
+    }
+
+    @GetMapping("/restaurant/{restaurantId}")
+    public List<MiscDtos.ReviewDto> forRestaurant(@PathVariable Long restaurantId) {
+        return reviewService.forRestaurant(restaurantId);
+    }
+
+    @PostMapping
+    public MiscDtos.ReviewDto submit(@RequestBody MiscDtos.ReviewRequest request) {
+        return reviewService.submit(request);
+    }
+}
