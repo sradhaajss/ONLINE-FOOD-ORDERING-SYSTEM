@@ -1,0 +1,119 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.*;
+import com.foodordering.enums.Role;
+import com.foodordering.exception.ResourceNotFoundException;
+import com.foodordering.model.Faq;
+import com.foodordering.model.FaqCategory;
+import com.foodordering.model.Restaurant;
+import com.foodordering.model.User;
+import com.foodordering.repository.*;
+import com.foodordering.service.DashboardService;
+import com.foodordering.service.DeliveryService;
+import com.foodordering.service.DtoMapper;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/admin")
+public class AdminController {
+
+    private final DashboardService dashboardService;
+    private final DeliveryService deliveryService;
+    private final UserRepository userRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final FoodItemRepository foodRepository;
+    private final OrderRepository orderRepository;
+    private final FaqRepository faqRepository;
+    private final FaqCategoryRepository faqCategoryRepository;
+    private final DtoMapper mapper;
+
+    public AdminController(DashboardService dashboardService, DeliveryService deliveryService,
+                           UserRepository userRepository, RestaurantRepository restaurantRepository,
+                           FoodItemRepository foodRepository, OrderRepository orderRepository,
+                           FaqRepository faqRepository, FaqCategoryRepository faqCategoryRepository,
+                           DtoMapper mapper) {
+        this.dashboardService = dashboardService;
+        this.deliveryService = deliveryService;
+        this.userRepository = userRepository;
+        this.restaurantRepository = restaurantRepository;
+        this.foodRepository = foodRepository;
+        this.orderRepository = orderRepository;
+        this.faqRepository = faqRepository;
+        this.faqCategoryRepository = faqCategoryRepository;
+        this.mapper = mapper;
+    }
+
+    @GetMapping("/dashboard")
+    public Map<String, Object> dashboard() {
+        return dashboardService.adminDashboard();
+    }
+
+    @GetMapping("/users")
+    public List<UserDto> users(@RequestParam(required = false) Role role) {
+        List<User> users = role == null ? userRepository.findAll() : userRepository.findByRole(role);
+        return users.stream().map(mapper::toUserDto).toList();
+    }
+
+    @PutMapping("/users/{id}/active")
+    public UserDto toggleUser(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
+        User user = userRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("User", id));
+        user.setActive(Boolean.TRUE.equals(body.get("active")));
+        return mapper.toUserDto(userRepository.save(user));
+    }
+
+    @GetMapping("/restaurants")
+    public List<RestaurantDto> restaurants() {
+        return restaurantRepository.findAll().stream()
+                .map(r -> mapper.toRestaurantDto(r, foodRepository.findByRestaurantIdAndActiveTrue(r.getId()).size()))
+                .toList();
+    }
+
+    @PutMapping("/restaurants/{id}/active")
+    public RestaurantDto toggleRestaurant(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
+        Restaurant restaurant = restaurantRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant", id));
+        restaurant.setActive(Boolean.TRUE.equals(body.get("active")));
+        restaurantRepository.save(restaurant);
+        return mapper.toRestaurantDto(restaurant, foodRepository.findByRestaurantIdAndActiveTrue(id).size());
+    }
+
+    @GetMapping("/foods")
+    public List<FoodDto> foods() {
+        return foodRepository.findAll().stream().map(mapper::toFoodDto).toList();
+    }
+
+    @GetMapping("/agents")
+    public List<MiscDtos.AgentDto> agents() {
+        return deliveryService.allAgents();
+    }
+
+    @GetMapping("/orders")
+    public List<OrderDtos.OrderDto> orders() {
+        return orderRepository.findTop20ByOrderByCreatedAtDesc().stream()
+                .map(o -> mapper.toOrderDto(o, false, null)).toList();
+    }
+
+    @GetMapping("/faqs")
+    public List<MiscDtos.FaqDto> faqs() {
+        return faqRepository.findAll().stream().map(mapper::toFaqDto).toList();
+    }
+
+    @PostMapping("/faqs")
+    public MiscDtos.FaqDto createFaq(@RequestBody Map<String, String> body) {
+        FaqCategory category = faqCategoryRepository.findBySlug(body.get("categorySlug"))
+                .orElseThrow(() -> new ResourceNotFoundException("FAQ category " + body.get("categorySlug")));
+        Faq faq = new Faq(category, body.get("question"), body.get("answer"), body.get("tags"));
+        return mapper.toFaqDto(faqRepository.save(faq));
+    }
+
+    @DeleteMapping("/faqs/{id}")
+    public Map<String, String> deleteFaq(@PathVariable Long id) {
+        Faq faq = faqRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("FAQ", id));
+        faq.setActive(false);
+        faqRepository.save(faq);
+        return Map.of("message", "FAQ hidden from the Help Centre");
+    }
+}
