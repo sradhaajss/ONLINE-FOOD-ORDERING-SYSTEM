@@ -1,0 +1,26 @@
+package com.foodordering.enums;
+
+/**
+ * Order lifecycle.
+ * PLACED -> CONFIRMED -> PREPARING -> READY -> ASSIGNED -> OUT_FOR_DELIVERY -> DELIVERED
+ * CANCELLED is a terminal state reachable only from PLACED or CONFIRMED.
+ */
+public enum OrderStatus {
+    PLACED,
+    CONFIRMED,
+    PREPARING,
+    READY,
+    ASSIGNED,
+    OUT_FOR_DELIVERY,
+    DELIVERED,
+    CANCELLED;
+
+    /** True when the customer is still allowed to cancel. */
+    public boolean isCancellable() {
+        return this == PLACED || this == CONFIRMED;
+    }
+
+    public boolean isActive() {
+        return this != DELIVERED && this != CANCELLED;
+    }
+}
