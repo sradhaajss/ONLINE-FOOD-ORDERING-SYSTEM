@@ -1,0 +1,39 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.FoodDto;
+import com.foodordering.service.RecommendationService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/recommendations")
+public class RecommendationController {
+
+    private final RecommendationService recommendationService;
+
+    public RecommendationController(RecommendationService recommendationService) {
+        this.recommendationService = recommendationService;
+    }
+
+    /** "Recommended For You" - based on this customer's own order history. */
+    @GetMapping("/{customerId}")
+    public List<FoodDto> personalised(@PathVariable Long customerId,
+                                      @RequestParam(defaultValue = "6") int limit) {
+        return recommendationService.personalised(customerId, limit);
+    }
+
+    /** "Customers Also Ordered" - item-pair co-occurrence for one dish. */
+    @GetMapping("/frequently-bought-together/{foodId}")
+    public List<FoodDto> together(@PathVariable Long foodId,
+                                  @RequestParam(defaultValue = "4") int limit) {
+        return recommendationService.frequentlyBoughtTogether(foodId, limit);
+    }
+
+    /** Same idea, combined across everything in the cart. */
+    @GetMapping("/cart")
+    public List<FoodDto> forCart(@RequestParam List<Long> foodIds,
+                                 @RequestParam(defaultValue = "4") int limit) {
+        return recommendationService.forCart(foodIds, limit);
+    }
+}
