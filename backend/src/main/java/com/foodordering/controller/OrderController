@@ -1,0 +1,56 @@
+package com.foodordering.controller;
+
+import com.foodordering.dto.OrderDtos;
+import com.foodordering.service.OrderService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/orders")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PostMapping
+    public OrderDtos.OrderDto place(@RequestBody OrderDtos.PlaceOrderRequest request) {
+        return orderService.placeOrder(request);
+    }
+
+    @GetMapping("/customer/{customerId}")
+    public List<OrderDtos.OrderDto> customerOrders(@PathVariable Long customerId) {
+        return orderService.customerOrders(customerId);
+    }
+
+    @GetMapping("/{orderId}")
+    public OrderDtos.OrderDto order(@PathVariable Long orderId) {
+        return orderService.getOrder(orderId);
+    }
+
+    @PutMapping("/{orderId}/status")
+    public OrderDtos.OrderDto updateStatus(@PathVariable Long orderId,
+                                           @RequestBody OrderDtos.StatusRequest request) {
+        return orderService.updateStatus(orderId, request.status);
+    }
+
+    @PutMapping("/{orderId}/cancel")
+    public OrderDtos.OrderDto cancel(@PathVariable Long orderId,
+                                     @RequestBody(required = false) OrderDtos.CancelRequest request) {
+        return orderService.cancelOrder(orderId, request == null ? null : request.reason);
+    }
+
+    @DeleteMapping("/{orderId}/cancel")
+    public OrderDtos.OrderDto cancelViaDelete(@PathVariable Long orderId) {
+        return orderService.cancelOrder(orderId, null);
+    }
+
+    @GetMapping("/{orderId}/priority")
+    public Map<String, Object> priority(@PathVariable Long orderId) {
+        return orderService.priorityBreakdown(orderId);
+    }
+}
