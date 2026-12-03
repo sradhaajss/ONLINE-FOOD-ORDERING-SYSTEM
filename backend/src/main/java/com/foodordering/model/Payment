@@ -1,0 +1,41 @@
+package com.foodordering.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.foodordering.enums.PaymentMethod;
+import com.foodordering.enums.PaymentStatus;
+import jakarta.persistence.*;
+
+/** Simulated payment record. No gateway call is made. */
+@Entity
+@Table(name = "payments")
+public class Payment extends BaseEntity {
+
+    @JsonIgnore
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id")
+    private Order order;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private PaymentMethod method;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private PaymentStatus status = PaymentStatus.PENDING;
+
+    private double amount;
+
+    @Column(name = "txn_ref", length = 60)
+    private String txnRef;
+
+    public Order getOrder() { return order; }
+    public void setOrder(Order order) { this.order = order; }
+    public PaymentMethod getMethod() { return method; }
+    public void setMethod(PaymentMethod method) { this.method = method; }
+    public PaymentStatus getStatus() { return status; }
+    public void setStatus(PaymentStatus status) { this.status = status; }
+    public double getAmount() { return amount; }
+    public void setAmount(double amount) { this.amount = amount; }
+    public String getTxnRef() { return txnRef; }
+    public void setTxnRef(String txnRef) { this.txnRef = txnRef; }
+}
