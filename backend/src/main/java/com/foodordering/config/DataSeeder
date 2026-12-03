@@ -1,0 +1,551 @@
+package com.foodordering.config;
+
+import com.foodordering.enums.*;
+import com.foodordering.model.*;
+import com.foodordering.repository.*;
+import com.foodordering.service.PriorityService;
+import com.foodordering.service.RecommendationService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Seeds a demo-ready database on first startup: restaurants, menus with mixed
+ * stock levels, customers with order history (so recommendations have something
+ * to work with), delivery agents, coupons, FAQs and orders in every lifecycle state.
+ *
+ * Runs only when the users table is empty, so restarts never duplicate data.
+ */
+@Component
+public class DataSeeder implements CommandLineRunner {
+
+    private static final String DEMO_PASSWORD = "pass123";
+
+    private final UserRepository userRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final CategoryRepository categoryRepository;
+    private final FoodItemRepository foodRepository;
+    private final OrderRepository orderRepository;
+    private final PaymentRepository paymentRepository;
+    private final DeliveryAgentRepository agentRepository;
+    private final CouponRepository couponRepository;
+    private final ReviewRepository reviewRepository;
+    private final FaqRepository faqRepository;
+    private final FaqCategoryRepository faqCategoryRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final RecommendationService recommendationService;
+    private final PriorityService priorityService;
+
+    @Value("${app.seed.enabled:true}")
+    private boolean seedEnabled;
+
+    public DataSeeder(UserRepository userRepository, RestaurantRepository restaurantRepository,
+                      CategoryRepository categoryRepository, FoodItemRepository foodRepository,
+                      OrderRepository orderRepository, PaymentRepository paymentRepository,
+                      DeliveryAgentRepository agentRepository, CouponRepository couponRepository,
+                      ReviewRepository reviewRepository, FaqRepository faqRepository,
+                      FaqCategoryRepository faqCategoryRepository, PasswordEncoder passwordEncoder,
+                      RecommendationService recommendationService, PriorityService priorityService) {
+        this.userRepository = userRepository;
+        this.restaurantRepository = restaurantRepository;
+        this.categoryRepository = categoryRepository;
+        this.foodRepository = foodRepository;
+        this.orderRepository = orderRepository;
+        this.paymentRepository = paymentRepository;
+        this.agentRepository = agentRepository;
+        this.couponRepository = couponRepository;
+        this.reviewRepository = reviewRepository;
+        this.faqRepository = faqRepository;
+        this.faqCategoryRepository = faqCategoryRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.recommendationService = recommendationService;
+        this.priorityService = priorityService;
+    }
+
+    @Override
+    @Transactional
+    public void run(String... args) {
+        if (!seedEnabled || userRepository.count() > 0) {
+            recommendationService.loadPairIndex();
+            return;
+        }
+
+        System.out.println(">> Seeding demo data for the Online Food Ordering System...");
+
+        Map<String, Category> categories = seedCategories();
+        List<User> customers = seedCustomers();
+        User admin = user("Platform Admin", "admin@tiffinroute.com", "9000000001",
+                "Head Office, Trichy", Role.ADMIN);
+
+        Restaurant spice = seedRestaurant("Spice Route Kitchen", "Biryani, South Indian",
+                "Dum biryani cooked in sealed handis since 1998",
+                "12 Cantonment Road, Trichy", 4.5, 210, 32, 450,
+                "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=900&q=80",
+                "spice@tiffinroute.com", "Anand Krishnan");
+
+        Restaurant coastal = seedRestaurant("Coastal Catch", "Seafood, Chettinad",
+                "Fish landed at Rameswaram, cooked the same evening",
+                "8 Marina Lane, Trichy", 4.3, 156, 38, 620,
+                "https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?w=900&q=80",
+                "coastal@tiffinroute.com", "Divya Menon");
+
+        Restaurant garden = seedRestaurant("Green Garden Veg", "Pure Veg, North Indian",
+                "Everything on this menu is cooked without onion or garlic on request",
+                "45 Temple Street, Trichy", 4.6, 320, 25, 380,
+                "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=900&q=80",
+                "garden@tiffinroute.com", "Ramesh Iyer");
+
+        Restaurant wok = seedRestaurant("Wok & Roll", "Chinese, Asian",
+                "High-flame wok cooking, no MSG",
+                "3 Thillai Nagar Main Road, Trichy", 4.2, 98, 28, 500,
+                "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=900&q=80",
+                "wok@tiffinroute.com", "Lin Zhao");
+
+        Map<String, FoodItem> menu = seedMenu(spice, coastal, garden, wok, categories);
+        List<DeliveryAgent> agents = seedAgents();
+        seedCoupons();
+        seedFaqs();
+        seedHistory(customers, spice, coastal, garden, wok, menu, agents);
+
+        recommendationService.loadPairIndex();
+
+        System.out.println(">> Seed complete. Sign in with customer@tiffinroute.com / " + DEMO_PASSWORD);
+        System.out.println(">> Admin: " + admin.getEmail() + " / " + DEMO_PASSWORD);
+    }
+
+    /* ------------------------------ building blocks ------------------------------ */
+
+    private User user(String name, String email, String phone, String address, Role role) {
+        return userRepository.save(new User(name, email, passwordEncoder.encode(DEMO_PASSWORD), phone, address, role));
+    }
+
+    private Map<String, Category> seedCategories() {
+        Map<String, Category> map = new LinkedHashMap<>();
+        record C(String name, String icon, String description) { }
+        List<C> defs = List.of(
+                new C("Biryani", "\uD83C\uDF5B", "Layered rice, slow-cooked meat"),
+                new C("Starters", "\uD83C\uDF62", "Small plates to begin with"),
+                new C("Curries", "\uD83C\uDF5B", "Gravies for rice and bread"),
+                new C("Breads", "\uD83E\uDDC2", "Tandoor and tawa breads"),
+                new C("Rice & Noodles", "\uD83C\uDF5C", "Fried rice, noodles, pulao"),
+                new C("Seafood", "\uD83D\uDC1F", "Fish, prawn and crab"),
+                new C("Desserts", "\uD83C\uDF68", "Sweet endings"),
+                new C("Beverages", "\uD83E\uDD64", "Drinks and coolers"),
+                new C("Sides", "\uD83E\uDD57", "Raita, salads, papad"));
+        for (C c : defs) {
+            map.put(c.name(), categoryRepository.save(new Category(c.name(), c.icon(), c.description())));
+        }
+        return map;
+    }
+
+    private List<User> seedCustomers() {
+        List<User> customers = new ArrayList<>();
+        customers.add(user("Sri Harini", "customer@tiffinroute.com", "9840012345",
+                "3B Lakshmi Apartments, Thillai Nagar, Trichy 620018", Role.CUSTOMER));
+        customers.add(user("Karthik Raja", "karthik@tiffinroute.com", "9840099887",
+                "21 Anna Nagar, Trichy 620026", Role.CUSTOMER));
+        customers.add(user("Meera Suresh", "meera@tiffinroute.com", "9791122334",
+                "7 Woraiyur High Road, Trichy 620003", Role.CUSTOMER));
+        customers.add(user("Vignesh Kumar", "vignesh@tiffinroute.com", "9791188990",
+                "56 Srirangam East, Trichy 620006", Role.CUSTOMER));
+        return customers;
+    }
+
+    private Restaurant seedRestaurant(String name, String cuisine, String tagline, String address,
+                                      double rating, int ratingCount, int deliveryMins, double costForTwo,
+                                      String imageUrl, String ownerEmail, String ownerName) {
+        User owner = user(ownerName, ownerEmail, "9000112233", address, Role.RESTAURANT);
+        Restaurant restaurant = new Restaurant();
+        restaurant.setName(name);
+        restaurant.setCuisine(cuisine);
+        restaurant.setTagline(tagline);
+        restaurant.setAddress(address);
+        restaurant.setCity("Tiruchirappalli");
+        restaurant.setRating(rating);
+        restaurant.setRatingCount(ratingCount);
+        restaurant.setDeliveryTimeMins(deliveryMins);
+        restaurant.setCostForTwo(costForTwo);
+        restaurant.setImageUrl(imageUrl);
+        restaurant.setOwner(owner);
+        return restaurantRepository.save(restaurant);
+    }
+
+    private FoodItem food(Restaurant restaurant, Category category, String name, String description,
+                          double price, int stock, int threshold, int prepTime, boolean veg,
+                          double rating, int timesOrdered, String imageUrl) {
+        FoodItem item = new FoodItem();
+        item.setRestaurant(restaurant);
+        item.setCategory(category);
+        item.setName(name);
+        item.setDescription(description);
+        item.setPrice(price);
+        item.setLowStockThreshold(threshold);
+        item.setStockCount(stock);
+        item.setPrepTimeMins(prepTime);
+        item.setVeg(veg);
+        item.setRating(rating);
+        item.setTimesOrdered(timesOrdered);
+        item.setImageUrl(imageUrl);
+        item.refreshAvailability();
+        return foodRepository.save(item);
+    }
+
+    private Map<String, FoodItem> seedMenu(Restaurant spice, Restaurant coastal, Restaurant garden,
+                                           Restaurant wok, Map<String, Category> cat) {
+        String img = "https://images.unsplash.com/";
+        Map<String, FoodItem> m = new LinkedHashMap<>();
+
+        // Spice Route Kitchen - the demo restaurant
+        m.put("chickenBiryani", food(spice, cat.get("Biryani"), "Chicken Dum Biryani",
+                "Seeraga samba rice layered with marinated chicken, sealed and cooked on dum",
+                260, 24, 6, 28, false, 4.6, 142, img + "photo-1563379091339-03246963d51a?w=600&q=80"));
+        m.put("muttonBiryani", food(spice, cat.get("Biryani"), "Mutton Dum Biryani",
+                "Slow-cooked mutton on the bone with saffron and fried onion",
+                340, 4, 5, 35, false, 4.7, 96, img + "photo-1633945274405-b6c8069047b0?w=600&q=80"));
+        m.put("chicken65", food(spice, cat.get("Starters"), "Chicken 65",
+                "Boneless chicken tossed with curry leaf, chilli and yoghurt",
+                180, 30, 6, 15, false, 4.5, 168, img + "photo-1626082927389-6cd097cdc6ec?w=600&q=80"));
+        m.put("chickenFriedRice", food(spice, cat.get("Rice & Noodles"), "Chicken Fried Rice",
+                "Wok-tossed rice with shredded chicken and spring onion",
+                190, 18, 5, 18, false, 4.2, 74, img + "photo-1603133872878-684f208fb84b?w=600&q=80"));
+        m.put("raita", food(spice, cat.get("Sides"), "Onion Raita",
+                "Thick curd with onion, coriander and roasted cumin",
+                50, 40, 8, 5, true, 4.3, 190, img + "photo-1626500155537-7b4b1e5ab19a?w=600&q=80"));
+        m.put("coke", food(spice, cat.get("Beverages"), "Chilled Cola 500ml",
+                "Served cold, sealed bottle", 60, 50, 10, 2, true, 4.0, 205,
+                img + "photo-1622483767028-3f66f32aef97?w=600&q=80"));
+        m.put("brinjal", food(spice, cat.get("Sides"), "Ennai Kathirikai",
+                "Baby brinjal in a roasted peanut and sesame gravy",
+                110, 0, 5, 20, true, 4.4, 58, img + "photo-1585937421612-70a008356fbe?w=600&q=80"));
+        m.put("jigarthanda", food(spice, cat.get("Beverages"), "Madurai Jigarthanda",
+                "Almond gum, nannari syrup and a scoop of palm ice cream",
+                90, 12, 4, 6, true, 4.8, 88, img + "photo-1546173159-315724a31696?w=600&q=80"));
+        m.put("gulab", food(spice, cat.get("Desserts"), "Gulab Jamun (2 pc)",
+                "Warm khoya dumplings in cardamom syrup", 70, 3, 5, 5, true, 4.5, 120,
+                img + "photo-1666190092159-3171cf0fbb12?w=600&q=80"));
+
+        // Coastal Catch
+        m.put("fishFry", food(coastal, cat.get("Seafood"), "Meen Varuval",
+                "Seer fish marinated in chilli and pepper, shallow fried",
+                320, 14, 5, 22, false, 4.6, 87, img + "photo-1611489142329-5f62cfa43e6e?w=600&q=80"));
+        m.put("prawnMasala", food(coastal, cat.get("Seafood"), "Chettinad Prawn Masala",
+                "Prawns in a roasted spice masala with coconut",
+                360, 9, 6, 25, false, 4.5, 64, img + "photo-1633504581786-316c8002b1b9?w=600&q=80"));
+        m.put("crabRasam", food(coastal, cat.get("Curries"), "Nandu Rasam",
+                "Peppery crab broth, a Chettinad staple", 140, 20, 5, 15, false, 4.4, 52,
+                img + "photo-1547592166-23ac45744acd?w=600&q=80"));
+        m.put("fishBiryani", food(coastal, cat.get("Biryani"), "Fish Biryani",
+                "Short-grain rice cooked with masala fish", 290, 2, 4, 30, false, 4.3, 41,
+                img + "photo-1589302168068-964664d93dc0?w=600&q=80"));
+        m.put("appam", food(coastal, cat.get("Breads"), "Appam (2 pc)",
+                "Lace-edged rice hoppers with coconut milk", 80, 35, 8, 10, true, 4.2, 70,
+                img + "photo-1630409351241-e90e7f5e434d?w=600&q=80"));
+
+        // Green Garden Veg
+        m.put("paneerButter", food(garden, cat.get("Curries"), "Paneer Butter Masala",
+                "Cottage cheese in a slow-simmered tomato and cashew gravy",
+                220, 26, 6, 20, true, 4.5, 133, img + "photo-1631452180519-c014fe946bc7?w=600&q=80"));
+        m.put("vegBiryani", food(garden, cat.get("Biryani"), "Hyderabadi Veg Biryani",
+                "Vegetables and paneer layered with basmati", 210, 16, 5, 26, true, 4.3, 101,
+                img + "photo-1596797038530-2c107229654b?w=600&q=80"));
+        m.put("butterNaan", food(garden, cat.get("Breads"), "Butter Naan",
+                "Tandoor naan brushed with butter", 45, 60, 10, 8, true, 4.4, 240,
+                img + "photo-1697155406014-04dc649b0c5c?w=600&q=80"));
+        m.put("gobi", food(garden, cat.get("Starters"), "Gobi Manchurian",
+                "Crisp cauliflower in a tangy soy and garlic sauce", 160, 5, 6, 16, true, 4.2, 92,
+                img + "photo-1585032226651-759b368d7246?w=600&q=80"));
+        m.put("dalTadka", food(garden, cat.get("Curries"), "Dal Tadka",
+                "Yellow lentils finished with ghee, cumin and garlic", 150, 30, 6, 18, true, 4.3, 78,
+                img + "photo-1546833999-b9f581a1996d?w=600&q=80"));
+        m.put("rasmalai", food(garden, cat.get("Desserts"), "Rasmalai (2 pc)",
+                "Soft paneer discs in saffron milk", 90, 11, 4, 5, true, 4.6, 66,
+                img + "photo-1605197584125-2f0b4d6a06f5?w=600&q=80"));
+
+        // Wok & Roll
+        m.put("hakkaNoodles", food(wok, cat.get("Rice & Noodles"), "Veg Hakka Noodles",
+                "Hand-pulled noodles with julienned vegetables", 170, 22, 5, 15, true, 4.1, 84,
+                img + "photo-1585032226651-759b368d7246?w=600&q=80"));
+        m.put("chilliChicken", food(wok, cat.get("Starters"), "Chilli Chicken",
+                "Dry-tossed chicken with bell pepper and green chilli", 210, 7, 8, 18, false, 4.4, 110,
+                img + "photo-1603360946369-dc9bb6258143?w=600&q=80"));
+        m.put("dimSum", food(wok, cat.get("Starters"), "Chicken Dim Sum (4 pc)",
+                "Steamed parcels served with chilli oil", 190, 0, 4, 14, false, 4.3, 59,
+                img + "photo-1496116218417-1a781b1c416c?w=600&q=80"));
+        m.put("schezwanRice", food(wok, cat.get("Rice & Noodles"), "Schezwan Fried Rice",
+                "Fiery Schezwan sauce, egg and spring onion", 185, 19, 5, 16, false, 4.2, 73,
+                img + "photo-1512058564366-18510be2db19?w=600&q=80"));
+        m.put("springRoll", food(wok, cat.get("Starters"), "Veg Spring Roll (4 pc)",
+                "Crisp rolls stuffed with cabbage and carrot", 140, 4, 5, 12, true, 4.0, 48,
+                img + "photo-1544025162-d76694265947?w=600&q=80"));
+
+        return m;
+    }
+
+    private List<DeliveryAgent> seedAgents() {
+        record A(String name, String email, String phone, String vehicle, String number, String zone) { }
+        List<A> defs = List.of(
+                new A("Suresh Babu", "suresh@tiffinroute.com", "9345566778", "Bike", "TN-45-BZ-1123", "Thillai Nagar"),
+                new A("Arun Prasad", "arun@tiffinroute.com", "9345566779", "Scooter", "TN-45-AS-8890", "Srirangam"),
+                new A("Fathima Noor", "fathima@tiffinroute.com", "9345566780", "Bike", "TN-45-FN-4521", "Woraiyur"),
+                new A("Rahul Dev", "rahul@tiffinroute.com", "9345566781", "EV Scooter", "TN-45-RD-7710", "Cantonment"));
+
+        List<DeliveryAgent> agents = new ArrayList<>();
+        for (A a : defs) {
+            User agentUser = user(a.name(), a.email(), a.phone(), a.zone() + ", Trichy", Role.DELIVERY_AGENT);
+            DeliveryAgent agent = new DeliveryAgent();
+            agent.setUser(agentUser);
+            agent.setVehicle(a.vehicle());
+            agent.setVehicleNumber(a.number());
+            agent.setZone(a.zone());
+            agent.setStatus(AgentStatus.AVAILABLE);
+            agent.setTotalDeliveries(new Random(a.name().hashCode()).nextInt(40) + 12);
+            agents.add(agentRepository.save(agent));
+        }
+        return agents;
+    }
+
+    private void seedCoupons() {
+        couponRepository.save(new Coupon("WELCOME50", "50% off your first order, up to Rs.100", 50, 100, 199));
+        couponRepository.save(new Coupon("TRICHY20", "20% off orders above Rs.300, up to Rs.150", 20, 150, 300));
+        couponRepository.save(new Coupon("BIRYANI10", "10% off, no minimum order", 10, 80, 0));
+    }
+
+    private void seedFaqs() {
+        FaqCategory order = faqCategoryRepository.save(new FaqCategory("My Order", "my-order", "\uD83D\uDCE6", 1));
+        FaqCategory payment = faqCategoryRepository.save(new FaqCategory("Payment", "payment", "\uD83D\uDCB3", 2));
+        FaqCategory cancel = faqCategoryRepository.save(new FaqCategory("Cancellation & Refund", "cancellation-refund", "\u21A9\uFE0F", 3));
+        FaqCategory stock = faqCategoryRepository.save(new FaqCategory("Food Availability", "food-availability", "\uD83C\uDF7D\uFE0F", 4));
+        FaqCategory delivery = faqCategoryRepository.save(new FaqCategory("Delivery", "delivery", "\uD83D\uDEF5", 5));
+        FaqCategory account = faqCategoryRepository.save(new FaqCategory("Account & Login", "account-login", "\uD83D\uDC64", 6));
+        FaqCategory other = faqCategoryRepository.save(new FaqCategory("Other Issues", "other-issues", "\u2753", 7));
+
+        faq(order, "How do I track my order?",
+                "Open My orders and pick the live order. The timeline shows each stage as it happens: placed, confirmed, preparing, ready, assigned, out for delivery and delivered.",
+                "track,status,timeline");
+        faq(order, "Can I add an item after placing the order?",
+                "No. Once an order is placed the restaurant has already received it. Place a second order, or call the restaurant using the number on the tracking page.",
+                "add,edit,change");
+        faq(order, "Why does my order show a priority score?",
+                "Restaurants see a suggested cooking sequence based on how long each order has waited, the promised time, preparation time and the number of items. It helps the kitchen decide what to cook next.",
+                "priority,queue,score");
+        faq(order, "Can I order from two restaurants at once?",
+                "Not in a single order. Each order belongs to one restaurant so that preparation and pickup stay together. Place the second order separately.",
+                "multiple,restaurants,cart");
+
+        faq(payment, "Which payment methods can I use?",
+                "UPI, card and cash on delivery. Payments in this project are simulated, so no money moves and no card details are stored.",
+                "upi,card,cod,methods");
+        faq(payment, "When is a prepaid order charged?",
+                "UPI and card orders are marked paid as soon as the order is placed. Cash on delivery stays pending until the agent hands over the food.",
+                "charge,paid,pending");
+        faq(payment, "My coupon was rejected. Why?",
+                "Coupons have a minimum order value and can be deactivated by the platform. The checkout message names the exact reason, for example TRICHY20 applies only above Rs.300.",
+                "coupon,discount,invalid");
+
+        faq(cancel, "Until when can I cancel an order?",
+                "Cancellation is open while the order is PLACED or CONFIRMED. Once the restaurant moves it to PREPARING the food is already on the stove and the system refuses the cancellation.",
+                "cancel,window,refuse");
+        faq(cancel, "My cancellation was rejected. What now?",
+                "That means the order has reached PREPARING or later. Raise a support request from this Help Centre with your order number and the restaurant will review it directly.",
+                "rejected,invalid,support");
+        faq(cancel, "How long does a refund take?",
+                "Prepaid orders are marked refunded immediately in the system, and a real bank would return the money in three to five working days. Cash orders have nothing to refund.",
+                "refund,money,time");
+        faq(cancel, "Does cancelling return the food to stock?",
+                "Yes. Cancelling an order restores the stock count of every item in it, so other customers can order those portions again.",
+                "stock,restore");
+
+        faq(stock, "Why is a dish greyed out?",
+                "Its stock count has reached zero, so it is marked OUT_OF_STOCK and Add to cart is disabled. Restaurants restock through the day.",
+                "out of stock,sold out,disabled");
+        faq(stock, "What does \"Only 3 left\" mean?",
+                "The remaining stock is at or below the restaurant's low-stock threshold, so the item shows a LOW_STOCK warning. You can still order up to the quantity that is left.",
+                "low stock,only,left");
+        faq(stock, "An item went out of stock while it was in my cart.",
+                "Stock is checked again at checkout. If someone else took the last portion, checkout stops and names the dish so you can remove or replace it.",
+                "cart,checkout,stock");
+
+        faq(delivery, "How is a delivery agent chosen?",
+                "When the restaurant marks an order READY, the system assigns the next available agent in rotation. The agent then moves the order to out for delivery and finally delivered.",
+                "agent,assign,round robin");
+        faq(delivery, "No agent was assigned to my ready order.",
+                "Every agent was busy at that moment. The order stays READY and the restaurant can retry assignment as soon as one becomes free.",
+                "no agent,busy,waiting");
+        faq(delivery, "What is the delivery fee?",
+                "Rs.30 on orders below Rs.499, and free above that. The fee is shown on the cart before you pay.",
+                "fee,charge,free");
+
+        faq(account, "I forgot my password.",
+                "This academic build does not include password reset by email. Ask the platform admin to reset it, or register a fresh account.",
+                "password,reset,forgot");
+        faq(account, "Can one account be a customer and a restaurant?",
+                "No. Each account has exactly one role, and the app only shows the dashboard and actions that role is allowed to use.",
+                "role,account,access");
+        faq(account, "How do I update my delivery address?",
+                "Open Profile from the menu, edit the address and save. Checkout uses the saved address by default and lets you type a different one for a single order.",
+                "address,profile,update");
+
+        faq(other, "Where do recommendations come from?",
+                "Recommended for you looks at the categories, dishes and restaurants in your own order history. Customers also ordered counts how often two dishes appear in the same order. Both are plain rules, not machine learning.",
+                "recommendation,suggest,algorithm");
+        faq(other, "How do I report a problem with the food?",
+                "Use the contact option at the bottom of this page with your order number. Support hours are 8:00 AM to 11:30 PM.",
+                "complaint,quality,report");
+    }
+
+    private void faq(FaqCategory category, String question, String answer, String tags) {
+        faqRepository.save(new Faq(category, question, answer, tags));
+    }
+
+    /* ------------------------------ sample order history ------------------------------ */
+
+    private void seedHistory(List<User> customers, Restaurant spice, Restaurant coastal, Restaurant garden,
+                             Restaurant wok, Map<String, FoodItem> m, List<DeliveryAgent> agents) {
+        User harini = customers.get(0);
+        User karthik = customers.get(1);
+        User meera = customers.get(2);
+        User vignesh = customers.get(3);
+
+        // Delivered history for the demo customer: chicken-heavy, so "Recommended For You"
+        // has a clear signal to work with.
+        Order o1 = order(harini, spice, OrderStatus.DELIVERED, PaymentMethod.UPI, 5, 240,
+                List.of(line(m.get("chickenBiryani"), 1), line(m.get("chicken65"), 1), line(m.get("coke"), 1)));
+        Order o2 = order(harini, spice, OrderStatus.DELIVERED, PaymentMethod.CARD, 12, 90,
+                List.of(line(m.get("chickenFriedRice"), 1), line(m.get("chicken65"), 1)));
+        Order o3 = order(harini, wok, OrderStatus.DELIVERED, PaymentMethod.COD, 20, 60,
+                List.of(line(m.get("chilliChicken"), 1), line(m.get("hakkaNoodles"), 1)));
+
+        // Pair signal for "Customers Also Ordered": biryani travels with 65, raita and cola.
+        Order o4 = order(karthik, spice, OrderStatus.DELIVERED, PaymentMethod.UPI, 8, 180,
+                List.of(line(m.get("chickenBiryani"), 2), line(m.get("chicken65"), 1), line(m.get("raita"), 2)));
+        Order o5 = order(meera, spice, OrderStatus.DELIVERED, PaymentMethod.UPI, 15, 150,
+                List.of(line(m.get("chickenBiryani"), 1), line(m.get("raita"), 1), line(m.get("coke"), 2)));
+        Order o6 = order(vignesh, spice, OrderStatus.DELIVERED, PaymentMethod.CARD, 30, 120,
+                List.of(line(m.get("chickenBiryani"), 1), line(m.get("chicken65"), 2), line(m.get("gulab"), 1)));
+        Order o7 = order(meera, garden, OrderStatus.DELIVERED, PaymentMethod.UPI, 25, 200,
+                List.of(line(m.get("paneerButter"), 1), line(m.get("butterNaan"), 3)));
+        Order o8 = order(vignesh, coastal, OrderStatus.DELIVERED, PaymentMethod.COD, 40, 95,
+                List.of(line(m.get("fishFry"), 1), line(m.get("appam"), 2)));
+
+        for (Order delivered : List.of(o1, o2, o3, o4, o5, o6, o7, o8)) {
+            DeliveryAgent agent = agents.get((int) (delivered.getId() % agents.size()));
+            delivered.setDeliveryAgent(agent);
+            delivered.setDeliveredAt(delivered.getCreatedAt().plusMinutes(38));
+            orderRepository.save(delivered);
+            recommendationService.recordOrder(delivered);
+        }
+
+        // Live orders across the lifecycle, so every dashboard has something to show.
+        Order placed = order(karthik, spice, OrderStatus.PLACED, PaymentMethod.UPI, 4, 0,
+                List.of(line(m.get("muttonBiryani"), 1), line(m.get("raita"), 1)));
+        Order confirmed = order(meera, spice, OrderStatus.CONFIRMED, PaymentMethod.COD, 11, 0,
+                List.of(line(m.get("chickenBiryani"), 2), line(m.get("coke"), 2)));
+        Order preparing = order(vignesh, spice, OrderStatus.PREPARING, PaymentMethod.CARD, 22, 0,
+                List.of(line(m.get("chicken65"), 2), line(m.get("chickenFriedRice"), 1)));
+        Order ready = order(karthik, garden, OrderStatus.READY, PaymentMethod.UPI, 26, 0,
+                List.of(line(m.get("vegBiryani"), 1), line(m.get("rasmalai"), 1)));
+        Order outForDelivery = order(meera, coastal, OrderStatus.OUT_FOR_DELIVERY, PaymentMethod.UPI, 34, 0,
+                List.of(line(m.get("prawnMasala"), 1), line(m.get("appam"), 2)));
+
+        // Attach agents to the stages that need one.
+        DeliveryAgent readyAgent = agents.get(1);
+        readyAgent.setStatus(AgentStatus.ASSIGNED);
+        agentRepository.save(readyAgent);
+        ready.setStatus(OrderStatus.ASSIGNED);
+        ready.setDeliveryAgent(readyAgent);
+
+        DeliveryAgent runningAgent = agents.get(2);
+        runningAgent.setStatus(AgentStatus.OUT_FOR_DELIVERY);
+        agentRepository.save(runningAgent);
+        outForDelivery.setDeliveryAgent(runningAgent);
+
+        for (Order live : List.of(placed, confirmed, preparing, ready, outForDelivery)) {
+            live.setPriorityScore(priorityService.calculateScore(live));
+            orderRepository.save(live);
+        }
+
+        // One cancelled order for the reports.
+        Order cancelled = order(vignesh, wok, OrderStatus.CANCELLED, PaymentMethod.UPI, 60, 45,
+                List.of(line(m.get("schezwanRice"), 1)));
+        cancelled.setCancelReason("Ordered by mistake");
+        orderRepository.save(cancelled);
+
+        // Reviews on delivered orders.
+        review(harini, spice, o1.getId(), 5, "Biryani arrived hot and the Chicken 65 was properly crisp.");
+        review(karthik, spice, o4.getId(), 4, "Good portions. Raita could be a little thicker.");
+        review(meera, garden, o7.getId(), 5, "Paneer butter masala tasted like home cooking.");
+        review(vignesh, coastal, o8.getId(), 4, "Fish was fresh, delivery took a few minutes longer.");
+    }
+
+    private record Line(FoodItem food, int quantity) { }
+
+    private Line line(FoodItem food, int quantity) {
+        return new Line(food, quantity);
+    }
+
+    private Order order(User customer, Restaurant restaurant, OrderStatus status, PaymentMethod method,
+                        int minutesAgo, int discount, List<Line> lines) {
+        Order order = new Order();
+        order.setCustomer(customer);
+        order.setRestaurant(restaurant);
+        order.setStatus(status);
+        order.setPaymentMethod(method);
+        order.setDeliveryAddress(customer.getAddress());
+        order.setPromisedMinutes(restaurant.getDeliveryTimeMins() + 10);
+
+        double subtotal = 0;
+        for (Line line : lines) {
+            OrderItem item = new OrderItem();
+            item.setFoodItem(line.food());
+            item.setFoodName(line.food().getName());
+            item.setPrice(line.food().getPrice());
+            item.setQuantity(line.quantity());
+            item.setPrepTimeMins(line.food().getPrepTimeMins());
+            order.addItem(item);
+            subtotal += line.food().getPrice() * line.quantity();
+
+            if (status != OrderStatus.CANCELLED) {
+                line.food().reduceStock(line.quantity());
+                foodRepository.save(line.food());
+            }
+        }
+
+        order.setSubtotal(subtotal);
+        order.setDiscount(discount);
+        order.setDeliveryFee(subtotal >= 499 ? 0 : 30);
+        order.setTotal(Math.max(0, subtotal - discount) + order.getDeliveryFee());
+        order.setPriorityScore(40);
+        order = orderRepository.save(order);
+
+        // Backdate so waiting times, and therefore priority scores, look realistic.
+        order.setCreatedAt(LocalDateTime.now().minusMinutes(minutesAgo));
+        order = orderRepository.save(order);
+
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setMethod(method);
+        payment.setAmount(order.getTotal());
+        payment.setStatus(status == OrderStatus.CANCELLED ? PaymentStatus.REFUNDED
+                : method == PaymentMethod.COD && status != OrderStatus.DELIVERED
+                    ? PaymentStatus.PENDING : PaymentStatus.PAID);
+        payment.setTxnRef("SIM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        paymentRepository.save(payment);
+
+        return order;
+    }
+
+    private void review(User customer, Restaurant restaurant, Long orderId, int rating, String comment) {
+        Review review = new Review();
+        review.setCustomer(customer);
+        review.setRestaurant(restaurant);
+        review.setOrderId(orderId);
+        review.setRating(rating);
+        review.setComment(comment);
+        reviewRepository.save(review);
+    }
+}
