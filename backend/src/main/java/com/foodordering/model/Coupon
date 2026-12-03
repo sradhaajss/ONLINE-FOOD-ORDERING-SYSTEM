@@ -1,0 +1,55 @@
+package com.foodordering.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "coupons")
+public class Coupon extends BaseEntity {
+
+    @Column(nullable = false, unique = true, length = 40)
+    private String code;
+
+    @Column(length = 200)
+    private String description;
+
+    @Column(name = "discount_percent", nullable = false)
+    private int discountPercent;
+
+    @Column(name = "max_discount")
+    private double maxDiscount = 150;
+
+    @Column(name = "min_order_value")
+    private double minOrderValue = 0;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    public Coupon() { }
+
+    public Coupon(String code, String description, int discountPercent, double maxDiscount, double minOrderValue) {
+        this.code = code;
+        this.description = description;
+        this.discountPercent = discountPercent;
+        this.maxDiscount = maxDiscount;
+        this.minOrderValue = minOrderValue;
+    }
+
+    /** Discount this coupon gives on the supplied subtotal. */
+    public double discountFor(double subtotal) {
+        double raw = subtotal * discountPercent / 100.0;
+        return Math.round(Math.min(raw, maxDiscount) * 100.0) / 100.0;
+    }
+
+    public String getCode() { return code; }
+    public void setCode(String code) { this.code = code; }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+    public int getDiscountPercent() { return discountPercent; }
+    public void setDiscountPercent(int discountPercent) { this.discountPercent = discountPercent; }
+    public double getMaxDiscount() { return maxDiscount; }
+    public void setMaxDiscount(double maxDiscount) { this.maxDiscount = maxDiscount; }
+    public double getMinOrderValue() { return minOrderValue; }
+    public void setMinOrderValue(double minOrderValue) { this.minOrderValue = minOrderValue; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+}
