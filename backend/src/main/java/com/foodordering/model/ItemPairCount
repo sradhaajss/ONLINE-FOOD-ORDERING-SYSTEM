@@ -1,0 +1,40 @@
+package com.foodordering.model;
+
+import jakarta.persistence.*;
+
+/**
+ * Co-occurrence counter for the "Customers Also Ordered" feature.
+ * One row per ordered pair (foodIdA -> foodIdB). The service keeps an
+ * in-memory HashMap index of these rows for fast lookups.
+ */
+@Entity
+@Table(name = "item_pair_counts",
+       uniqueConstraints = @UniqueConstraint(columnNames = {"food_id_a", "food_id_b"}))
+public class ItemPairCount extends BaseEntity {
+
+    @Column(name = "food_id_a", nullable = false)
+    private Long foodIdA;
+
+    @Column(name = "food_id_b", nullable = false)
+    private Long foodIdB;
+
+    @Column(name = "pair_count", nullable = false)
+    private int pairCount = 0;
+
+    public ItemPairCount() { }
+
+    public ItemPairCount(Long foodIdA, Long foodIdB, int pairCount) {
+        this.foodIdA = foodIdA;
+        this.foodIdB = foodIdB;
+        this.pairCount = pairCount;
+    }
+
+    public void increment() { this.pairCount++; }
+
+    public Long getFoodIdA() { return foodIdA; }
+    public void setFoodIdA(Long foodIdA) { this.foodIdA = foodIdA; }
+    public Long getFoodIdB() { return foodIdB; }
+    public void setFoodIdB(Long foodIdB) { this.foodIdB = foodIdB; }
+    public int getPairCount() { return pairCount; }
+    public void setPairCount(int pairCount) { this.pairCount = pairCount; }
+}
