@@ -1,0 +1,120 @@
+package com.foodordering.model;
+
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.enums.PaymentMethod;
+import jakarta.persistence.*;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Table(name = "orders")
+public class Order extends BaseEntity {
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id")
+    private User customer;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "restaurant_id")
+    private Restaurant restaurant;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "delivery_agent_id")
+    private DeliveryAgent deliveryAgent;
+
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    private List<OrderItem> items = new ArrayList<>();
+
+    private double subtotal;
+    private double discount;
+
+    @Column(name = "delivery_fee")
+    private double deliveryFee = 30;
+
+    private double total;
+
+    @Column(name = "coupon_code", length = 40)
+    private String couponCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private PaymentMethod paymentMethod;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 25)
+    private OrderStatus status = OrderStatus.PLACED;
+
+    @Column(name = "priority_score")
+    private int priorityScore;
+
+    /** Manual override set by restaurant staff; null means "use the suggested score". */
+    @Column(name = "manual_priority")
+    private Integer manualPriority;
+
+    @Column(name = "promised_minutes")
+    private int promisedMinutes = 40;
+
+    @Column(name = "delivery_address", length = 255)
+    private String deliveryAddress;
+
+    @Column(name = "cancel_reason", length = 255)
+    private String cancelReason;
+
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
+
+    /** Total preparation minutes, used by the smart queue. */
+    public int totalPrepTime() {
+        return items.stream().mapToInt(OrderItem::getPrepTimeMins).max().orElse(15);
+    }
+
+    public int totalQuantity() {
+        return items.stream().mapToInt(OrderItem::getQuantity).sum();
+    }
+
+    public void addItem(OrderItem item) {
+        items.add(item);
+        item.setOrder(this);
+    }
+
+    /** Effective priority: manual override wins over the computed score. */
+    public int effectivePriority() {
+        return manualPriority != null ? manualPriority : priorityScore;
+    }
+
+    public User getCustomer() { return customer; }
+    public void setCustomer(User customer) { this.customer = customer; }
+    public Restaurant getRestaurant() { return restaurant; }
+    public void setRestaurant(Restaurant restaurant) { this.restaurant = restaurant; }
+    public DeliveryAgent getDeliveryAgent() { return deliveryAgent; }
+    public void setDeliveryAgent(DeliveryAgent deliveryAgent) { this.deliveryAgent = deliveryAgent; }
+    public List<OrderItem> getItems() { return items; }
+    public void setItems(List<OrderItem> items) { this.items = items; }
+    public double getSubtotal() { return subtotal; }
+    public void setSubtotal(double subtotal) { this.subtotal = subtotal; }
+    public double getDiscount() { return discount; }
+    public void setDiscount(double discount) { this.discount = discount; }
+    public double getDeliveryFee() { return deliveryFee; }
+    public void setDeliveryFee(double deliveryFee) { this.deliveryFee = deliveryFee; }
+    public double getTotal() { return total; }
+    public void setTotal(double total) { this.total = total; }
+    public String getCouponCode() { return couponCode; }
+    public void setCouponCode(String couponCode) { this.couponCode = couponCode; }
+    public PaymentMethod getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
+    public OrderStatus getStatus() { return status; }
+    public void setStatus(OrderStatus status) { this.status = status; }
+    public int getPriorityScore() { return priorityScore; }
+    public void setPriorityScore(int priorityScore) { this.priorityScore = priorityScore; }
+    public Integer getManualPriority() { return manualPriority; }
+    public void setManualPriority(Integer manualPriority) { this.manualPriority = manualPriority; }
+    public int getPromisedMinutes() { return promisedMinutes; }
+    public void setPromisedMinutes(int promisedMinutes) { this.promisedMinutes = promisedMinutes; }
+    public String getDeliveryAddress() { return deliveryAddress; }
+    public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }
+    public String getCancelReason() { return cancelReason; }
+    public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+    public LocalDateTime getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(LocalDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
+}
