@@ -1,0 +1,26 @@
+package com.foodordering.exception;
+
+import com.foodordering.enums.OrderStatus;
+import org.springframework.http.HttpStatus;
+
+/**
+ * Raised when a customer tries to cancel an order that has moved past
+ * CONFIRMED. The kitchen has already started cooking at that point.
+ */
+public class InvalidCancellationException extends ApiException {
+
+    private final OrderStatus currentStatus;
+
+    public InvalidCancellationException(Long orderId, OrderStatus currentStatus) {
+        super("Order #" + orderId + " is already " + currentStatus
+                + ", so it can no longer be cancelled. Cancellation is allowed only while an order is PLACED or CONFIRMED. "
+                + "Visit the Help Centre under Cancellation & Refund to raise a request.",
+              HttpStatus.CONFLICT, "INVALID_CANCELLATION");
+        this.currentStatus = currentStatus;
+    }
+
+    public OrderStatus getCurrentStatus() { return currentStatus; }
+
+    @Override
+    public String getHelpTopic() { return "cancellation-refund"; }
+}
