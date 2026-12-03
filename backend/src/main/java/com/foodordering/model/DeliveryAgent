@@ -1,0 +1,55 @@
+package com.foodordering.model;
+
+import com.foodordering.enums.AgentStatus;
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "delivery_agents")
+public class DeliveryAgent extends BaseEntity {
+
+    @OneToOne(fetch = FetchType.EAGER, optional = false)
+    @JoinColumn(name = "user_id")
+    private User user;
+
+    @Column(length = 60)
+    private String vehicle;
+
+    @Column(name = "vehicle_number", length = 30)
+    private String vehicleNumber;
+
+    @Column(length = 80)
+    private String zone;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private AgentStatus status = AgentStatus.AVAILABLE;
+
+    @Column(name = "total_deliveries")
+    private int totalDeliveries = 0;
+
+    private double rating = 4.5;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    public boolean isFree() {
+        return active && status == AgentStatus.AVAILABLE;
+    }
+
+    public User getUser() { return user; }
+    public void setUser(User user) { this.user = user; }
+    public String getVehicle() { return vehicle; }
+    public void setVehicle(String vehicle) { this.vehicle = vehicle; }
+    public String getVehicleNumber() { return vehicleNumber; }
+    public void setVehicleNumber(String vehicleNumber) { this.vehicleNumber = vehicleNumber; }
+    public String getZone() { return zone; }
+    public void setZone(String zone) { this.zone = zone; }
+    public AgentStatus getStatus() { return status; }
+    public void setStatus(AgentStatus status) { this.status = status; }
+    public int getTotalDeliveries() { return totalDeliveries; }
+    public void setTotalDeliveries(int totalDeliveries) { this.totalDeliveries = totalDeliveries; }
+    public double getRating() { return rating; }
+    public void setRating(double rating) { this.rating = rating; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+}
