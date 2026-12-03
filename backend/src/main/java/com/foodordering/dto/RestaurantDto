@@ -1,0 +1,17 @@
+package com.foodordering.dto;
+
+public class RestaurantDto {
+    public Long id;
+    public String name;
+    public String cuisine;
+    public String tagline;
+    public String address;
+    public String city;
+    public String imageUrl;
+    public double rating;
+    public int ratingCount;
+    public int deliveryTimeMins;
+    public double costForTwo;
+    public boolean active;
+    public int menuSize;
+}
