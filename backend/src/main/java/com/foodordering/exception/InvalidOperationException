@@ -1,0 +1,21 @@
+package com.foodordering.exception;
+
+import org.springframework.http.HttpStatus;
+
+/** Generic rule violation: bad status transition, invalid quantity, bad coupon. */
+public class InvalidOperationException extends ApiException {
+
+    private final String helpTopic;
+
+    public InvalidOperationException(String message) {
+        this(message, null);
+    }
+
+    public InvalidOperationException(String message, String helpTopic) {
+        super(message, HttpStatus.BAD_REQUEST, "INVALID_OPERATION");
+        this.helpTopic = helpTopic;
+    }
+
+    @Override
+    public String getHelpTopic() { return helpTopic; }
+}
