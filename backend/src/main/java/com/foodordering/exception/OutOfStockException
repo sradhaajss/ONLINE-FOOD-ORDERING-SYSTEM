@@ -1,0 +1,25 @@
+package com.foodordering.exception;
+
+import org.springframework.http.HttpStatus;
+
+/** Thrown when an item cannot cover the requested quantity. */
+public class OutOfStockException extends ApiException {
+
+    private final String foodName;
+    private final int available;
+
+    public OutOfStockException(String foodName, int available) {
+        super(available == 0
+                ? foodName + " just sold out. Its stock count has reached zero."
+                : "Only " + available + " left of " + foodName + ".",
+              HttpStatus.CONFLICT, "OUT_OF_STOCK");
+        this.foodName = foodName;
+        this.available = available;
+    }
+
+    public String getFoodName() { return foodName; }
+    public int getAvailable() { return available; }
+
+    @Override
+    public String getHelpTopic() { return "food-availability"; }
+}
