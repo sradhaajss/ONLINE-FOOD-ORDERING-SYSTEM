@@ -1,0 +1,46 @@
+package com.foodordering.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "order_items")
+public class OrderItem extends BaseEntity {
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "order_id")
+    private Order order;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "food_id")
+    private FoodItem foodItem;
+
+    /** Name and price are snapshotted so history survives menu edits. */
+    @Column(name = "food_name", nullable = false, length = 150)
+    private String foodName;
+
+    @Column(nullable = false)
+    private double price;
+
+    @Column(nullable = false)
+    private int quantity;
+
+    @Column(name = "prep_time_mins")
+    private int prepTimeMins = 15;
+
+    public double lineTotal() { return price * quantity; }
+
+    public Order getOrder() { return order; }
+    public void setOrder(Order order) { this.order = order; }
+    public FoodItem getFoodItem() { return foodItem; }
+    public void setFoodItem(FoodItem foodItem) { this.foodItem = foodItem; }
+    public String getFoodName() { return foodName; }
+    public void setFoodName(String foodName) { this.foodName = foodName; }
+    public double getPrice() { return price; }
+    public void setPrice(double price) { this.price = price; }
+    public int getQuantity() { return quantity; }
+    public void setQuantity(int quantity) { this.quantity = quantity; }
+    public int getPrepTimeMins() { return prepTimeMins; }
+    public void setPrepTimeMins(int prepTimeMins) { this.prepTimeMins = prepTimeMins; }
+}
