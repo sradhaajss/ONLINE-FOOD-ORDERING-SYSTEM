@@ -1,0 +1,72 @@
+package com.foodordering.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "restaurants")
+public class Restaurant extends BaseEntity {
+
+    @Column(nullable = false, length = 150)
+    private String name;
+
+    @Column(length = 120)
+    private String cuisine;
+
+    @Column(length = 255)
+    private String address;
+
+    @Column(length = 60)
+    private String city;
+
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
+    @Column(length = 300)
+    private String tagline;
+
+    private double rating = 4.2;
+
+    @Column(name = "rating_count")
+    private int ratingCount = 0;
+
+    @Column(name = "delivery_time_mins")
+    private int deliveryTimeMins = 30;
+
+    @Column(name = "cost_for_two")
+    private double costForTwo = 400;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    /** The RESTAURANT-role user who manages this restaurant. */
+    @JsonIgnore
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    private User owner;
+
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getCuisine() { return cuisine; }
+    public void setCuisine(String cuisine) { this.cuisine = cuisine; }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+    public String getImageUrl() { return imageUrl; }
+    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+    public String getTagline() { return tagline; }
+    public void setTagline(String tagline) { this.tagline = tagline; }
+    public double getRating() { return rating; }
+    public void setRating(double rating) { this.rating = rating; }
+    public int getRatingCount() { return ratingCount; }
+    public void setRatingCount(int ratingCount) { this.ratingCount = ratingCount; }
+    public int getDeliveryTimeMins() { return deliveryTimeMins; }
+    public void setDeliveryTimeMins(int deliveryTimeMins) { this.deliveryTimeMins = deliveryTimeMins; }
+    public double getCostForTwo() { return costForTwo; }
+    public void setCostForTwo(double costForTwo) { this.costForTwo = costForTwo; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+    public User getOwner() { return owner; }
+    public void setOwner(User owner) { this.owner = owner; }
+}
