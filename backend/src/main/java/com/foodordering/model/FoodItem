@@ -1,0 +1,117 @@
+package com.foodordering.model;
+
+import com.foodordering.enums.Availability;
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "food_items")
+public class FoodItem extends BaseEntity {
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "restaurant_id")
+    private Restaurant restaurant;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private Category category;
+
+    @Column(nullable = false, length = 150)
+    private String name;
+
+    @Column(length = 400)
+    private String description;
+
+    @Column(nullable = false)
+    private double price;
+
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
+    @Column(name = "stock_count", nullable = false)
+    private int stockCount;
+
+    @Column(name = "low_stock_threshold", nullable = false)
+    private int lowStockThreshold = 5;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Availability availability = Availability.AVAILABLE;
+
+    @Column(name = "prep_time_mins")
+    private int prepTimeMins = 15;
+
+    @Column(name = "is_veg")
+    private boolean veg;
+
+    @Column(name = "times_ordered")
+    private int timesOrdered = 0;
+
+    private double rating = 4.2;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    /**
+     * Single place where stock is translated into availability.
+     *   stock > threshold          -> AVAILABLE
+     *   0 < stock <= threshold     -> LOW_STOCK
+     *   stock == 0                 -> OUT_OF_STOCK
+     */
+    public void refreshAvailability() {
+        if (stockCount <= 0) {
+            this.stockCount = 0;
+            this.availability = Availability.OUT_OF_STOCK;
+        } else if (stockCount <= lowStockThreshold) {
+            this.availability = Availability.LOW_STOCK;
+        } else {
+            this.availability = Availability.AVAILABLE;
+        }
+    }
+
+    /** Reduces stock after a successful order and recomputes availability. */
+    public void reduceStock(int quantity) {
+        this.stockCount = Math.max(0, this.stockCount - quantity);
+        this.timesOrdered += quantity;
+        refreshAvailability();
+    }
+
+    /** Puts stock back when an order is cancelled. */
+    public void restoreStock(int quantity) {
+        this.stockCount += quantity;
+        this.timesOrdered = Math.max(0, this.timesOrdered - quantity);
+        refreshAvailability();
+    }
+
+    public boolean isOrderable(int quantity) {
+        return active && stockCount >= quantity && quantity > 0;
+    }
+
+    public Restaurant getRestaurant() { return restaurant; }
+    public void setRestaurant(Restaurant restaurant) { this.restaurant = restaurant; }
+    public Category getCategory() { return category; }
+    public void setCategory(Category category) { this.category = category; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+    public double getPrice() { return price; }
+    public void setPrice(double price) { this.price = price; }
+    public String getImageUrl() { return imageUrl; }
+    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+    public int getStockCount() { return stockCount; }
+    public void setStockCount(int stockCount) { this.stockCount = stockCount; refreshAvailability(); }
+    public int getLowStockThreshold() { return lowStockThreshold; }
+    public void setLowStockThreshold(int lowStockThreshold) { this.lowStockThreshold = lowStockThreshold; refreshAvailability(); }
+    public Availability getAvailability() { return availability; }
+    public void setAvailability(Availability availability) { this.availability = availability; }
+    public int getPrepTimeMins() { return prepTimeMins; }
+    public void setPrepTimeMins(int prepTimeMins) { this.prepTimeMins = prepTimeMins; }
+    public boolean isVeg() { return veg; }
+    public void setVeg(boolean veg) { this.veg = veg; }
+    public int getTimesOrdered() { return timesOrdered; }
+    public void setTimesOrdered(int timesOrdered) { this.timesOrdered = timesOrdered; }
+    public double getRating() { return rating; }
+    public void setRating(double rating) { this.rating = rating; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+}
