@@ -1,0 +1,101 @@
+package com.foodordering.dto;
+
+import com.foodordering.enums.AgentStatus;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public class MiscDtos {
+
+    public static class AgentDto {
+        public Long id;
+        public Long userId;
+        public String name;
+        public String email;
+        public String phone;
+        public String vehicle;
+        public String vehicleNumber;
+        public String zone;
+        public AgentStatus status;
+        public int totalDeliveries;
+        public double rating;
+        public boolean active;
+    }
+
+    public static class FaqDto {
+        public Long id;
+        public String question;
+        public String answer;
+        public String tags;
+        public String categoryName;
+        public String categorySlug;
+    }
+
+    public static class FaqCategoryDto {
+        public Long id;
+        public String name;
+        public String slug;
+        public String icon;
+        public int faqCount;
+    }
+
+    public static class ReviewDto {
+        public Long id;
+        public Long restaurantId;
+        public Long customerId;
+        public String customerName;
+        public Long orderId;
+        public int rating;
+        public String comment;
+        public String createdAt;
+    }
+
+    public static class ReviewRequest {
+        public Long customerId;
+        public Long restaurantId;
+        public Long orderId;
+        public int rating;
+        public String comment;
+    }
+
+    public static class CouponDto {
+        public Long id;
+        public String code;
+        public String description;
+        public int discountPercent;
+        public double maxDiscount;
+        public double minOrderValue;
+        public boolean active;
+    }
+
+    public static class CartRequest {
+        public Long customerId;
+        public Long foodId;
+        public int quantity = 1;
+    }
+
+    public static class FoodRequest {
+        public String name;
+        public String description;
+        public Double price;
+        public String imageUrl;
+        public Integer stockCount;
+        public Integer lowStockThreshold;
+        public Integer prepTimeMins;
+        public Boolean veg;
+        public Long categoryId;
+        public Boolean active;
+    }
+
+    public static class StockRequest {
+        public Integer stockCount;
+        public Integer lowStockThreshold;
+    }
+
+    /** Generic key/value dashboard payload. */
+    public static class DashboardDto {
+        public Map<String, Object> stats;
+        public List<Object> lists = new ArrayList<>();
+    }
+}
