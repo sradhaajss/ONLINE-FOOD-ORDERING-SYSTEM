@@ -1,0 +1,38 @@
+package com.foodordering.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "cart_items")
+public class CartItem extends BaseEntity {
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id")
+    private User customer;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "food_id")
+    private FoodItem foodItem;
+
+    @Column(nullable = false)
+    private int quantity;
+
+    public CartItem() { }
+
+    public CartItem(User customer, FoodItem foodItem, int quantity) {
+        this.customer = customer;
+        this.foodItem = foodItem;
+        this.quantity = quantity;
+    }
+
+    public double lineTotal() {
+        return foodItem.getPrice() * quantity;
+    }
+
+    public User getCustomer() { return customer; }
+    public void setCustomer(User customer) { this.customer = customer; }
+    public FoodItem getFoodItem() { return foodItem; }
+    public void setFoodItem(FoodItem foodItem) { this.foodItem = foodItem; }
+    public int getQuantity() { return quantity; }
+    public void setQuantity(int quantity) { this.quantity = quantity; }
+}
