@@ -1,0 +1,12 @@
+package com.foodordering.repository;
+
+import com.foodordering.model.ItemPairCount;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface ItemPairCountRepository extends JpaRepository<ItemPairCount, Long> {
+    Optional<ItemPairCount> findByFoodIdAAndFoodIdB(Long foodIdA, Long foodIdB);
+    List<ItemPairCount> findByFoodIdAOrderByPairCountDesc(Long foodIdA);
+}
