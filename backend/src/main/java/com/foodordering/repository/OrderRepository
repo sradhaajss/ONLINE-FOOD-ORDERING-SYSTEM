@@ -1,0 +1,39 @@
+package com.foodordering.repository;
+
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.model.Order;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+
+public interface OrderRepository extends JpaRepository<Order, Long> {
+
+    List<Order> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
+
+    List<Order> findByRestaurantIdOrderByCreatedAtDesc(Long restaurantId);
+
+    List<Order> findByRestaurantIdAndStatusIn(Long restaurantId, Collection<OrderStatus> statuses);
+
+    List<Order> findByDeliveryAgentIdOrderByCreatedAtDesc(Long agentId);
+
+    List<Order> findByDeliveryAgentIdAndStatusIn(Long agentId, Collection<OrderStatus> statuses);
+
+    List<Order> findByStatusIn(Collection<OrderStatus> statuses);
+
+    List<Order> findTop20ByOrderByCreatedAtDesc();
+
+    long countByStatusIn(Collection<OrderStatus> statuses);
+
+    @Query("select coalesce(sum(o.total), 0) from Order o where o.status = com.foodordering.enums.OrderStatus.DELIVERED")
+    double totalRevenue();
+
+    @Query("select coalesce(sum(o.total), 0) from Order o where o.restaurant.id = :restaurantId and o.status = com.foodordering.enums.OrderStatus.DELIVERED")
+    double revenueForRestaurant(@Param("restaurantId") Long restaurantId);
+
+    @Query("select o from Order o where o.restaurant.id = :restaurantId and o.createdAt >= :from")
+    List<Order> findTodayOrders(@Param("restaurantId") Long restaurantId, @Param("from") LocalDateTime from);
+}
