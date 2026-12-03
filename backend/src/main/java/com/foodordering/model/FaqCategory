@@ -1,0 +1,38 @@
+package com.foodordering.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "faq_categories")
+public class FaqCategory extends BaseEntity {
+
+    @Column(nullable = false, unique = true, length = 80)
+    private String name;
+
+    @Column(nullable = false, unique = true, length = 80)
+    private String slug;
+
+    @Column(length = 10)
+    private String icon;
+
+    @Column(name = "sort_order")
+    private int sortOrder = 0;
+
+    public FaqCategory() { }
+
+    public FaqCategory(String name, String slug, String icon, int sortOrder) {
+        this.name = name;
+        this.slug = slug;
+        this.icon = icon;
+        this.sortOrder = sortOrder;
+    }
+
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getSlug() { return slug; }
+    public void setSlug(String slug) { this.slug = slug; }
+    public String getIcon() { return icon; }
+    public void setIcon(String icon) { this.icon = icon; }
+    public int getSortOrder() { return sortOrder; }
+    public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
+}
