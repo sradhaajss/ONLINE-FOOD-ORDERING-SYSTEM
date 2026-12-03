@@ -1,0 +1,22 @@
+package com.foodordering.exception;
+
+import org.springframework.http.HttpStatus;
+
+/** Base class for every business exception the API throws. */
+public abstract class ApiException extends RuntimeException {
+
+    private final HttpStatus status;
+    private final String code;
+
+    protected ApiException(String message, HttpStatus status, String code) {
+        super(message);
+        this.status = status;
+        this.code = code;
+    }
+
+    public HttpStatus getStatus() { return status; }
+    public String getCode() { return code; }
+
+    /** Optional hint shown in the UI, e.g. a Help Centre link. */
+    public String getHelpTopic() { return null; }
+}
