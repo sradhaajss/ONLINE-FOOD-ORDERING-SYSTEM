@@ -1,0 +1,44 @@
+package com.foodordering.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "faqs")
+public class Faq extends BaseEntity {
+
+    @ManyToOne(fetch = FetchType.EAGER, optional = false)
+    @JoinColumn(name = "faq_category_id")
+    private FaqCategory category;
+
+    @Column(nullable = false, length = 300)
+    private String question;
+
+    @Column(nullable = false, length = 2000)
+    private String answer;
+
+    @Column(length = 300)
+    private String tags;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    public Faq() { }
+
+    public Faq(FaqCategory category, String question, String answer, String tags) {
+        this.category = category;
+        this.question = question;
+        this.answer = answer;
+        this.tags = tags;
+    }
+
+    public FaqCategory getCategory() { return category; }
+    public void setCategory(FaqCategory category) { this.category = category; }
+    public String getQuestion() { return question; }
+    public void setQuestion(String question) { this.question = question; }
+    public String getAnswer() { return answer; }
+    public void setAnswer(String answer) { this.answer = answer; }
+    public String getTags() { return tags; }
+    public void setTags(String tags) { this.tags = tags; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+}
