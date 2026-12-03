@@ -1,0 +1,14 @@
+package com.foodordering.repository;
+
+import com.foodordering.enums.AgentStatus;
+import com.foodordering.model.DeliveryAgent;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface DeliveryAgentRepository extends JpaRepository<DeliveryAgent, Long> {
+    Optional<DeliveryAgent> findByUserId(Long userId);
+    List<DeliveryAgent> findByStatusAndActiveTrueOrderByIdAsc(AgentStatus status);
+    List<DeliveryAgent> findAllByOrderByIdAsc();
+}
