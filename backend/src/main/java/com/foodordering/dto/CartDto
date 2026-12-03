@@ -1,0 +1,25 @@
+package com.foodordering.dto;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class CartDto {
+
+    public static class Line {
+        public Long cartItemId;
+        public FoodDto food;
+        public int quantity;
+        public double lineTotal;
+    }
+
+    public List<Line> lines = new ArrayList<>();
+    public Long restaurantId;
+    public String restaurantName;
+    public double subtotal;
+    public double discount;
+    public double deliveryFee;
+    public double total;
+    public String couponCode;
+    public String couponMessage;
+    public int itemCount;
+}
