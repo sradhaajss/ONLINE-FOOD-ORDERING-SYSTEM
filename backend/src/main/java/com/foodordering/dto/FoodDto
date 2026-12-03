@@ -1,0 +1,26 @@
+package com.foodordering.dto;
+
+import com.foodordering.enums.Availability;
+
+public class FoodDto {
+    public Long id;
+    public String name;
+    public String description;
+    public double price;
+    public String imageUrl;
+    public int stockCount;
+    public int lowStockThreshold;
+    public Availability availability;
+    public String availabilityLabel;
+    public int prepTimeMins;
+    public boolean veg;
+    public double rating;
+    public int timesOrdered;
+    public boolean active;
+    public Long categoryId;
+    public String categoryName;
+    public Long restaurantId;
+    public String restaurantName;
+    /** Filled by the recommendation endpoints: why this item is being shown. */
+    public String reason;
+}
