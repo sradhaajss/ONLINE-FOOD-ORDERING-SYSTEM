@@ -1,0 +1,54 @@
+package com.foodordering.dto;
+
+import com.foodordering.enums.Role;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+/** Request/response payloads for registration and login. */
+public class AuthDtos {
+
+    public static class RegisterRequest {
+        @NotBlank(message = "Enter your name")
+        public String name;
+
+        @NotBlank(message = "Enter your email")
+        @Email(message = "Enter a valid email address")
+        public String email;
+
+        @NotBlank(message = "Choose a password")
+        @Size(min = 6, message = "Use at least 6 characters")
+        public String password;
+
+        public String phone;
+        public String address;
+        public Role role = Role.CUSTOMER;
+
+        /* Extra fields used when a restaurant or delivery agent signs up. */
+        public String restaurantName;
+        public String cuisine;
+        public String vehicle;
+    }
+
+    public static class LoginRequest {
+        @NotBlank(message = "Enter your email")
+        public String email;
+
+        @NotBlank(message = "Enter your password")
+        public String password;
+    }
+
+    public static class AuthResponse {
+        public String token;
+        public UserDto user;
+        public Long restaurantId;
+        public Long agentId;
+
+        public AuthResponse(String token, UserDto user, Long restaurantId, Long agentId) {
+            this.token = token;
+            this.user = user;
+            this.restaurantId = restaurantId;
+            this.agentId = agentId;
+        }
+    }
+}
