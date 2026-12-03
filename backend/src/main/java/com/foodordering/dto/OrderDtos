@@ -1,0 +1,79 @@
+package com.foodordering.dto;
+
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.enums.PaymentMethod;
+import com.foodordering.enums.PriorityLevel;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class OrderDtos {
+
+    public static class OrderItemDto {
+        public Long foodId;
+        public String name;
+        public double price;
+        public int quantity;
+        public double lineTotal;
+        public String imageUrl;
+    }
+
+    public static class OrderDto {
+        public Long id;
+        public OrderStatus status;
+        public List<OrderItemDto> items = new ArrayList<>();
+        public double subtotal;
+        public double discount;
+        public double deliveryFee;
+        public double total;
+        public String couponCode;
+        public PaymentMethod paymentMethod;
+        public String paymentStatus;
+        public int priorityScore;
+        public Integer manualPriority;
+        public PriorityLevel priorityLevel;
+        public int waitingMinutes;
+        public int promisedMinutes;
+        public String createdAt;
+        public String deliveredAt;
+        public String deliveryAddress;
+        public String cancelReason;
+        public boolean cancellable;
+        public boolean reviewed;
+
+        public Long customerId;
+        public String customerName;
+        public String customerPhone;
+
+        public Long restaurantId;
+        public String restaurantName;
+        public String restaurantAddress;
+        public String restaurantPhone;
+
+        public Long agentId;
+        public String agentName;
+        public String agentPhone;
+        public String agentVehicle;
+    }
+
+    /** Request body for POST /api/orders. */
+    public static class PlaceOrderRequest {
+        public Long customerId;
+        public PaymentMethod paymentMethod = PaymentMethod.COD;
+        public String couponCode;
+        public String deliveryAddress;
+    }
+
+    public static class StatusRequest {
+        public OrderStatus status;
+    }
+
+    public static class PriorityOverrideRequest {
+        /** null clears the override and falls back to the computed score. */
+        public Integer manualPriority;
+    }
+
+    public static class CancelRequest {
+        public String reason;
+    }
+}
