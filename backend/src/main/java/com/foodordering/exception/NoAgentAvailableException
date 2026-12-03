@@ -1,0 +1,13 @@
+package com.foodordering.exception;
+
+import org.springframework.http.HttpStatus;
+
+public class NoAgentAvailableException extends ApiException {
+    public NoAgentAvailableException() {
+        super("Every delivery agent is busy right now. The order stays READY and will be assigned as soon as one frees up.",
+              HttpStatus.CONFLICT, "NO_AGENT_AVAILABLE");
+    }
+
+    @Override
+    public String getHelpTopic() { return "delivery"; }
+}
