@@ -1,0 +1,34 @@
+package com.foodordering.repository;
+
+import com.foodordering.enums.Availability;
+import com.foodordering.model.FoodItem;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
+import java.util.List;
+
+public interface FoodItemRepository extends JpaRepository<FoodItem, Long> {
+
+    List<FoodItem> findByRestaurantIdAndActiveTrue(Long restaurantId);
+
+    List<FoodItem> findByActiveTrue();
+
+    List<FoodItem> findByCategoryIdAndActiveTrue(Long categoryId);
+
+    List<FoodItem> findByIdIn(Collection<Long> ids);
+
+    @Query("select f from FoodItem f where f.active = true and " +
+           "(lower(f.name) like lower(concat('%', :q, '%')) or lower(f.description) like lower(concat('%', :q, '%')))")
+    List<FoodItem> search(@Param("q") String q);
+
+    @Query("select f from FoodItem f where f.restaurant.id = :restaurantId and f.availability <> :available")
+    List<FoodItem> findStockAlerts(@Param("restaurantId") Long restaurantId,
+                                   @Param("available") Availability available);
+
+    @Query("select f from FoodItem f where f.active = true and f.category.id in :categoryIds and f.availability <> com.foodordering.enums.Availability.OUT_OF_STOCK")
+    List<FoodItem> findAvailableByCategories(@Param("categoryIds") Collection<Long> categoryIds);
+
+    List<FoodItem> findTop8ByActiveTrueOrderByTimesOrderedDesc();
+}
