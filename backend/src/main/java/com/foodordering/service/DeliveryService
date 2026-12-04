@@ -1,0 +1,143 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.dto.OrderDtos;
+import com.foodordering.enums.AgentStatus;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.exception.InvalidOperationException;
+import com.foodordering.exception.ResourceNotFoundException;
+import com.foodordering.model.DeliveryAgent;
+import com.foodordering.model.Order;
+import com.foodordering.repository.DeliveryAgentRepository;
+import com.foodordering.repository.OrderRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Delivery agents and round-robin assignment.
+ *
+ * When an order turns READY the next AVAILABLE agent in the rotation takes it.
+ * The rotation pointer is kept in memory so successive orders spread across
+ * agents instead of always landing on the first one.
+ */
+@Service
+public class DeliveryService {
+
+    private final DeliveryAgentRepository agentRepository;
+    private final OrderRepository orderRepository;
+    private final DtoMapper mapper;
+    private final AtomicInteger rotation = new AtomicInteger(0);
+
+    public DeliveryService(DeliveryAgentRepository agentRepository, OrderRepository orderRepository, DtoMapper mapper) {
+        this.agentRepository = agentRepository;
+        this.orderRepository = orderRepository;
+        this.mapper = mapper;
+    }
+
+    /** Round-robin pick of a free agent. Empty when everyone is busy. */
+    @Transactional
+    public Optional<DeliveryAgent> assignAgent(Order order) {
+        List<DeliveryAgent> free = agentRepository.findByStatusAndActiveTrueOrderByIdAsc(AgentStatus.AVAILABLE);
+        if (free.isEmpty()) return Optional.empty();
+
+        DeliveryAgent agent = free.get(Math.floorMod(rotation.getAndIncrement(), free.size()));
+        agent.setStatus(AgentStatus.ASSIGNED);
+        agentRepository.save(agent);
+
+        order.setDeliveryAgent(agent);
+        order.setStatus(OrderStatus.ASSIGNED);
+        orderRepository.save(order);
+        return Optional.of(agent);
+    }
+
+    @Transactional(readOnly = true)
+    public MiscDtos.AgentDto agentProfile(Long agentId) {
+        return mapper.toAgentDto(findAgent(agentId));
+    }
+
+    @Transactional(readOnly = true)
+    public MiscDtos.AgentDto agentByUser(Long userId) {
+        DeliveryAgent agent = agentRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("No delivery agent profile for user " + userId));
+        return mapper.toAgentDto(agent);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MiscDtos.AgentDto> allAgents() {
+        return agentRepository.findAllByOrderByIdAsc().stream().map(mapper::toAgentDto).toList();
+    }
+
+    /** Orders currently in this agent's hands. */
+    @Transactional(readOnly = true)
+    public List<OrderDtos.OrderDto> activeAssignments(Long agentId) {
+        return orderRepository.findByDeliveryAgentIdAndStatusIn(agentId,
+                        List.of(OrderStatus.ASSIGNED, OrderStatus.OUT_FOR_DELIVERY)).stream()
+                .map(o -> mapper.toOrderDto(o, false, null))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderDtos.OrderDto> completedDeliveries(Long agentId) {
+        return orderRepository.findByDeliveryAgentIdOrderByCreatedAtDesc(agentId).stream()
+                .filter(o -> o.getStatus() == OrderStatus.DELIVERED)
+                .map(o -> mapper.toOrderDto(o, false, null))
+                .toList();
+    }
+
+    /** ASSIGNED -> OUT_FOR_DELIVERY -> DELIVERED, the only transitions an agent owns. */
+    @Transactional
+    public OrderDtos.OrderDto advance(Long orderId, OrderStatus target) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+        DeliveryAgent agent = order.getDeliveryAgent();
+        if (agent == null) throw new InvalidOperationException("Order #" + orderId + " has no delivery agent yet.");
+
+        if (target == OrderStatus.OUT_FOR_DELIVERY) {
+            requireStatus(order, OrderStatus.ASSIGNED, target);
+            order.setStatus(OrderStatus.OUT_FOR_DELIVERY);
+            agent.setStatus(AgentStatus.OUT_FOR_DELIVERY);
+        } else if (target == OrderStatus.DELIVERED) {
+            requireStatus(order, OrderStatus.OUT_FOR_DELIVERY, target);
+            order.setStatus(OrderStatus.DELIVERED);
+            order.setDeliveredAt(LocalDateTime.now());
+            agent.setStatus(AgentStatus.AVAILABLE);
+            agent.setTotalDeliveries(agent.getTotalDeliveries() + 1);
+        } else {
+            throw new InvalidOperationException("A delivery agent can only set OUT_FOR_DELIVERY or DELIVERED.");
+        }
+
+        agentRepository.save(agent);
+        orderRepository.save(order);
+        return mapper.toOrderDto(order, false, null);
+    }
+
+    @Transactional
+    public MiscDtos.AgentDto setAvailability(Long agentId, AgentStatus status) {
+        DeliveryAgent agent = findAgent(agentId);
+        if (status != AgentStatus.AVAILABLE && status != AgentStatus.OFFLINE) {
+            throw new InvalidOperationException("You can only switch between AVAILABLE and OFFLINE yourself.");
+        }
+        if (agent.getStatus() == AgentStatus.ASSIGNED || agent.getStatus() == AgentStatus.OUT_FOR_DELIVERY) {
+            throw new InvalidOperationException("Finish the current delivery before changing availability.");
+        }
+        agent.setStatus(status);
+        return mapper.toAgentDto(agentRepository.save(agent));
+    }
+
+    private DeliveryAgent findAgent(Long agentId) {
+        return agentRepository.findById(agentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Delivery agent", agentId));
+    }
+
+    private void requireStatus(Order order, OrderStatus expected, OrderStatus target) {
+        if (order.getStatus() != expected) {
+            throw new InvalidOperationException("Order #" + order.getId() + " is " + order.getStatus()
+                    + ", so it can't move to " + target + " yet.");
+        }
+    }
+}
