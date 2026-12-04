@@ -1,0 +1,116 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.AuthDtos;
+import com.foodordering.enums.AgentStatus;
+import com.foodordering.enums.Role;
+import com.foodordering.exception.DuplicateResourceException;
+import com.foodordering.exception.InvalidCredentialsException;
+import com.foodordering.exception.ResourceNotFoundException;
+import com.foodordering.model.DeliveryAgent;
+import com.foodordering.model.Restaurant;
+import com.foodordering.model.User;
+import com.foodordering.repository.DeliveryAgentRepository;
+import com.foodordering.repository.RestaurantRepository;
+import com.foodordering.repository.UserRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final DeliveryAgentRepository agentRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final TokenService tokenService;
+    private final DtoMapper mapper;
+
+    public AuthService(UserRepository userRepository, RestaurantRepository restaurantRepository,
+                       DeliveryAgentRepository agentRepository, PasswordEncoder passwordEncoder,
+                       TokenService tokenService, DtoMapper mapper) {
+        this.userRepository = userRepository;
+        this.restaurantRepository = restaurantRepository;
+        this.agentRepository = agentRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.tokenService = tokenService;
+        this.mapper = mapper;
+    }
+
+    @Transactional
+    public AuthDtos.AuthResponse register(AuthDtos.RegisterRequest request) {
+        if (userRepository.existsByEmailIgnoreCase(request.email)) {
+            throw new DuplicateResourceException("An account already uses " + request.email + ". Sign in instead.");
+        }
+        Role role = request.role == null ? Role.CUSTOMER : request.role;
+        if (role == Role.ADMIN) {
+            throw new DuplicateResourceException("Admin accounts are created by the platform team, not through sign-up.");
+        }
+
+        User user = new User(request.name, request.email.toLowerCase(),
+                passwordEncoder.encode(request.password), request.phone, request.address, role);
+        user = userRepository.save(user);
+
+        Long restaurantId = null;
+        Long agentId = null;
+
+        if (role == Role.RESTAURANT) {
+            Restaurant restaurant = new Restaurant();
+            restaurant.setName(request.restaurantName == null || request.restaurantName.isBlank()
+                    ? request.name + "'s Kitchen" : request.restaurantName);
+            restaurant.setCuisine(request.cuisine == null ? "Multi-cuisine" : request.cuisine);
+            restaurant.setAddress(request.address);
+            restaurant.setCity("Tiruchirappalli");
+            restaurant.setTagline("Freshly added to the platform");
+            restaurant.setImageUrl("https://images.unsplash.com/photo-1552566626-52f8b828add9?w=900&q=80");
+            restaurant.setOwner(user);
+            restaurantId = restaurantRepository.save(restaurant).getId();
+        } else if (role == Role.DELIVERY_AGENT) {
+            DeliveryAgent agent = new DeliveryAgent();
+            agent.setUser(user);
+            agent.setVehicle(request.vehicle == null ? "Bike" : request.vehicle);
+            agent.setVehicleNumber("TN-45-NEW-" + user.getId());
+            agent.setZone("Trichy Central");
+            agent.setStatus(AgentStatus.AVAILABLE);
+            agentId = agentRepository.save(agent).getId();
+        }
+
+        return new AuthDtos.AuthResponse(tokenService.issue(user), mapper.toUserDto(user), restaurantId, agentId);
+    }
+
+    @Transactional(readOnly = true)
+    public AuthDtos.AuthResponse login(AuthDtos.LoginRequest request) {
+        User user = userRepository.findByEmailIgnoreCase(request.email)
+                .orElseThrow(InvalidCredentialsException::new);
+        if (!user.isActive() || !passwordEncoder.matches(request.password, user.getPassword())) {
+            throw new InvalidCredentialsException();
+        }
+        return new AuthDtos.AuthResponse(tokenService.issue(user), mapper.toUserDto(user),
+                linkedRestaurantId(user), linkedAgentId(user));
+    }
+
+    @Transactional(readOnly = true)
+    public AuthDtos.AuthResponse profile(User user) {
+        return new AuthDtos.AuthResponse(null, mapper.toUserDto(user), linkedRestaurantId(user), linkedAgentId(user));
+    }
+
+    @Transactional
+    public com.foodordering.dto.UserDto updateProfile(Long userId, User patch) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
+        if (patch.getName() != null) user.setName(patch.getName());
+        if (patch.getPhone() != null) user.setPhone(patch.getPhone());
+        if (patch.getAddress() != null) user.setAddress(patch.getAddress());
+        return mapper.toUserDto(userRepository.save(user));
+    }
+
+    private Long linkedRestaurantId(User user) {
+        if (user.getRole() != Role.RESTAURANT) return null;
+        return restaurantRepository.findByOwnerId(user.getId()).map(Restaurant::getId).orElse(null);
+    }
+
+    private Long linkedAgentId(User user) {
+        if (user.getRole() != Role.DELIVERY_AGENT) return null;
+        return agentRepository.findByUserId(user.getId()).map(DeliveryAgent::getId).orElse(null);
+    }
+}
