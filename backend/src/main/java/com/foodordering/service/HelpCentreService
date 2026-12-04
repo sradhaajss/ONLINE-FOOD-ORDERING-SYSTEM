@@ -1,0 +1,135 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.model.Faq;
+import com.foodordering.model.FaqCategory;
+import com.foodordering.model.FoodItem;
+import com.foodordering.model.Order;
+import com.foodordering.repository.FaqCategoryRepository;
+import com.foodordering.repository.FaqRepository;
+import com.foodordering.repository.FoodItemRepository;
+import com.foodordering.repository.OrderRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Help Centre: FAQ search, category filtering and context-aware support notes. */
+@Service
+public class HelpCentreService {
+
+    private final FaqRepository faqRepository;
+    private final FaqCategoryRepository categoryRepository;
+    private final OrderRepository orderRepository;
+    private final FoodItemRepository foodRepository;
+    private final DtoMapper mapper;
+
+    public HelpCentreService(FaqRepository faqRepository, FaqCategoryRepository categoryRepository,
+                             OrderRepository orderRepository, FoodItemRepository foodRepository, DtoMapper mapper) {
+        this.faqRepository = faqRepository;
+        this.categoryRepository = categoryRepository;
+        this.orderRepository = orderRepository;
+        this.foodRepository = foodRepository;
+        this.mapper = mapper;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MiscDtos.FaqCategoryDto> categories() {
+        List<MiscDtos.FaqCategoryDto> result = new ArrayList<>();
+        for (FaqCategory category : categoryRepository.findAllByOrderBySortOrderAsc()) {
+            MiscDtos.FaqCategoryDto dto = new MiscDtos.FaqCategoryDto();
+            dto.id = category.getId();
+            dto.name = category.getName();
+            dto.slug = category.getSlug();
+            dto.icon = category.getIcon();
+            dto.faqCount = faqRepository.findByCategorySlugAndActiveTrue(category.getSlug()).size();
+            result.add(dto);
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MiscDtos.FaqDto> faqs(String categorySlug, String query) {
+        List<Faq> faqs = (categorySlug == null || categorySlug.isBlank() || "all".equals(categorySlug))
+                ? faqRepository.findByActiveTrue()
+                : faqRepository.findByCategorySlugAndActiveTrue(categorySlug);
+
+        String q = query == null ? null : query.trim().toLowerCase();
+        return faqs.stream()
+                .filter(f -> q == null || q.isEmpty()
+                        || f.getQuestion().toLowerCase().contains(q)
+                        || f.getAnswer().toLowerCase().contains(q)
+                        || (f.getTags() != null && f.getTags().toLowerCase().contains(q)))
+                .map(mapper::toFaqDto)
+                .toList();
+    }
+
+    /**
+     * Context-aware support panel. Given a customer (and optionally an order or
+     * a food item) it explains what the system can and cannot do right now,
+     * e.g. why an item is unavailable or why cancellation was refused.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> support(Long customerId, Long orderId, Long foodId) {
+        Map<String, Object> context = new LinkedHashMap<>();
+        List<String> notes = new ArrayList<>();
+
+        if (orderId != null) {
+            orderRepository.findById(orderId).ifPresent(order -> {
+                context.put("orderId", order.getId());
+                context.put("orderStatus", order.getStatus());
+                context.put("cancellable", order.getStatus().isCancellable());
+                if (order.getStatus().isCancellable()) {
+                    notes.add("Order #" + order.getId() + " is " + order.getStatus()
+                            + ", so you can still cancel it yourself from Track order.");
+                } else if (order.getStatus() == OrderStatus.CANCELLED) {
+                    notes.add("Order #" + order.getId() + " is cancelled. Prepaid amounts are refunded to the source in 3-5 working days.");
+                } else {
+                    notes.add("Order #" + order.getId() + " is " + order.getStatus()
+                            + ". The kitchen has already started, so self-cancellation is closed. Raise a support request below and the restaurant will review it.");
+                }
+            });
+        }
+
+        if (customerId != null) {
+            List<Order> recent = orderRepository.findByCustomerIdOrderByCreatedAtDesc(customerId);
+            context.put("totalOrders", recent.size());
+            recent.stream().filter(o -> o.getStatus().isActive()).findFirst().ifPresent(active -> {
+                context.put("activeOrderId", active.getId());
+                context.put("activeOrderStatus", active.getStatus());
+                notes.add("Your live order #" + active.getId() + " is " + active.getStatus() + ".");
+            });
+        }
+
+        if (foodId != null) {
+            foodRepository.findById(foodId).ifPresent(food -> {
+                context.put("foodId", food.getId());
+                context.put("foodName", food.getName());
+                context.put("availability", food.getAvailability());
+                context.put("stockCount", food.getStockCount());
+                notes.add(explainAvailability(food));
+            });
+        }
+
+        context.put("notes", notes);
+        context.put("supportEmail", "support@tiffinroute.example");
+        context.put("supportPhone", "1800-000-4567");
+        context.put("supportHours", "8:00 AM to 11:30 PM, every day");
+        return context;
+    }
+
+    private String explainAvailability(FoodItem food) {
+        return switch (food.getAvailability()) {
+            case OUT_OF_STOCK -> food.getName() + " is unavailable because its stock count has reached zero. "
+                    + "The restaurant restocks through the day, so check again later.";
+            case LOW_STOCK -> "Only " + food.getStockCount() + " portions of " + food.getName()
+                    + " are left, which is at or below the restaurant's low-stock threshold of "
+                    + food.getLowStockThreshold() + ".";
+            case AVAILABLE -> food.getName() + " is in stock with " + food.getStockCount() + " portions ready.";
+        };
+    }
+}
