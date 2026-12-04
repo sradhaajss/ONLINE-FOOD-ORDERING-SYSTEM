@@ -1,0 +1,90 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { cartApi } from '../services/endpoints'
+import { useAuth } from './AuthContext'
+import { useToast } from './ToastContext'
+
+const CartContext = createContext(null)
+
+const EMPTY = { lines: [], subtotal: 0, discount: 0, deliveryFee: 0, total: 0, itemCount: 0 }
+
+export function CartProvider({ children }) {
+  const { user, role } = useAuth()
+  const toast = useToast()
+  const [cart, setCart] = useState(EMPTY)
+  const [loading, setLoading] = useState(false)
+  const [coupon, setCoupon] = useState('')
+
+  const isCustomer = role === 'CUSTOMER'
+
+  const refresh = useCallback(
+    async (code = coupon) => {
+      if (!user || !isCustomer) return setCart(EMPTY)
+      setLoading(true)
+      try {
+        setCart(await cartApi.get(user.id, code))
+      } catch (error) {
+        toast.error(error)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [user, isCustomer, coupon, toast],
+  )
+
+  useEffect(() => {
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, role])
+
+  const addItem = useCallback(
+    async (food, quantity = 1) => {
+      if (!user) throw new Error('Sign in to start an order.')
+      const updated = await cartApi.add(user.id, food.id, quantity)
+      setCart(updated)
+      toast.success(`${food.name} added to your cart`)
+      return updated
+    },
+    [user, toast],
+  )
+
+  const setQuantity = useCallback(
+    async (cartItemId, quantity) => setCart(await cartApi.setQuantity(cartItemId, quantity)),
+    [],
+  )
+
+  const removeItem = useCallback(async (cartItemId) => setCart(await cartApi.remove(cartItemId)), [])
+
+  const clear = useCallback(async () => {
+    if (!user) return
+    setCart(await cartApi.clear(user.id))
+    setCoupon('')
+  }, [user])
+
+  const applyCoupon = useCallback(
+    async (code) => {
+      const updated = await cartApi.get(user.id, code)
+      setCoupon(code)
+      setCart(updated)
+      return updated
+    },
+    [user],
+  )
+
+  const clearCoupon = useCallback(async () => {
+    setCoupon('')
+    if (user) setCart(await cartApi.get(user.id))
+  }, [user])
+
+  const value = useMemo(
+    () => ({ cart, loading, coupon, refresh, addItem, setQuantity, removeItem, clear, applyCoupon, clearCoupon }),
+    [cart, loading, coupon, refresh, addItem, setQuantity, removeItem, clear, applyCoupon, clearCoupon],
+  )
+
+  return <CartContext.Provider value={value}>{children}</CartContext.Provider>
+}
+
+export const useCart = () => {
+  const context = useContext(CartContext)
+  if (!context) throw new Error('useCart must be used inside CartProvider')
+  return context
+}
