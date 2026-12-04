@@ -1,0 +1,82 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.exception.InvalidOperationException;
+import com.foodordering.exception.ResourceNotFoundException;
+import com.foodordering.model.Order;
+import com.foodordering.model.Restaurant;
+import com.foodordering.model.Review;
+import com.foodordering.model.User;
+import com.foodordering.repository.OrderRepository;
+import com.foodordering.repository.RestaurantRepository;
+import com.foodordering.repository.ReviewRepository;
+import com.foodordering.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+public class ReviewService {
+
+    private final ReviewRepository reviewRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final UserRepository userRepository;
+    private final OrderRepository orderRepository;
+    private final DtoMapper mapper;
+
+    public ReviewService(ReviewRepository reviewRepository, RestaurantRepository restaurantRepository,
+                         UserRepository userRepository, OrderRepository orderRepository, DtoMapper mapper) {
+        this.reviewRepository = reviewRepository;
+        this.restaurantRepository = restaurantRepository;
+        this.userRepository = userRepository;
+        this.orderRepository = orderRepository;
+        this.mapper = mapper;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MiscDtos.ReviewDto> forRestaurant(Long restaurantId) {
+        return reviewRepository.findByRestaurantIdOrderByCreatedAtDesc(restaurantId).stream()
+                .map(mapper::toReviewDto).toList();
+    }
+
+    @Transactional
+    public MiscDtos.ReviewDto submit(MiscDtos.ReviewRequest request) {
+        if (request.rating < 1 || request.rating > 5) {
+            throw new InvalidOperationException("Pick a rating between 1 and 5 stars.");
+        }
+        User customer = userRepository.findById(request.customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer", request.customerId));
+        Restaurant restaurant = restaurantRepository.findById(request.restaurantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant", request.restaurantId));
+
+        if (request.orderId != null) {
+            Order order = orderRepository.findById(request.orderId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Order", request.orderId));
+            if (order.getStatus() != OrderStatus.DELIVERED) {
+                throw new InvalidOperationException("You can review a restaurant once the order is delivered.");
+            }
+            if (reviewRepository.existsByOrderId(request.orderId)) {
+                throw new InvalidOperationException("You've already reviewed this order.");
+            }
+        }
+
+        Review review = new Review();
+        review.setCustomer(customer);
+        review.setRestaurant(restaurant);
+        review.setOrderId(request.orderId);
+        review.setRating(request.rating);
+        review.setComment(request.comment);
+        review = reviewRepository.save(review);
+
+        // Keep the restaurant's running average in sync.
+        int count = restaurant.getRatingCount();
+        double newAverage = ((restaurant.getRating() * count) + request.rating) / (count + 1);
+        restaurant.setRating(newAverage);
+        restaurant.setRatingCount(count + 1);
+        restaurantRepository.save(restaurant);
+
+        return mapper.toReviewDto(review);
+    }
+}
