@@ -1,0 +1,31 @@
+const ORDER_TONES = {
+  PLACED: 'bg-amber-100 text-amber-800',
+  CONFIRMED: 'bg-sky-100 text-sky-800',
+  PREPARING: 'bg-ember-100 text-ember-700',
+  READY: 'bg-violet-100 text-violet-800',
+  ASSIGNED: 'bg-indigo-100 text-indigo-800',
+  OUT_FOR_DELIVERY: 'bg-blue-100 text-blue-800',
+  DELIVERED: 'bg-emerald-100 text-emerald-800',
+  CANCELLED: 'bg-red-100 text-red-700',
+  AVAILABLE: 'bg-emerald-100 text-emerald-800',
+  OFFLINE: 'bg-charcoal-100 text-charcoal-600',
+  PAID: 'bg-emerald-100 text-emerald-800',
+  PENDING: 'bg-amber-100 text-amber-800',
+  REFUNDED: 'bg-charcoal-100 text-charcoal-600',
+}
+
+export const readable = (value = '') =>
+  value
+    .toLowerCase()
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+
+export default function StatusBadge({ status, className = '' }) {
+  if (!status) return null
+  return (
+    <span className={`chip ${ORDER_TONES[status] ?? 'bg-charcoal-100 text-charcoal-700'} ${className}`}>
+      {readable(status)}
+    </span>
+  )
+}
