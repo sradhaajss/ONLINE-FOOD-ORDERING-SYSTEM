@@ -1,0 +1,19 @@
+const TONES = {
+  HIGH: 'bg-red-100 text-red-700',
+  MEDIUM: 'bg-amber-100 text-amber-800',
+  LOW: 'bg-charcoal-100 text-charcoal-600',
+}
+
+/** Shows the smart-queue score, and flags when a human overrode it. */
+export default function PriorityBadge({ order }) {
+  const level = order.priorityLevel
+  const overridden = order.manualPriority !== null && order.manualPriority !== undefined
+  const score = overridden ? order.manualPriority : order.priorityScore
+
+  return (
+    <span className={`chip ${TONES[level] ?? TONES.LOW}`}>
+      {level} · {score}
+      {overridden && <span className="font-normal opacity-80">set by staff</span>}
+    </span>
+  )
+}
