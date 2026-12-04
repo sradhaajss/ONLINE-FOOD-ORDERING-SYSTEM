@@ -1,0 +1,62 @@
+package com.foodordering.service;
+
+import com.foodordering.model.User;
+import com.foodordering.repository.UserRepository;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Optional;
+
+/**
+ * Small HMAC-signed token, deliberately simpler than full JWT but not
+ * forgeable by editing the payload. Format: base64(userId:role:issuedAt).signature
+ */
+@Service
+public class TokenService {
+
+    private static final String SECRET = "food-ordering-demo-secret-key-change-in-production";
+    private static final long VALIDITY_MS = 12 * 60 * 60 * 1000L; // 12 hours
+
+    private final UserRepository userRepository;
+
+    public TokenService(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
+
+    public String issue(User user) {
+        String payload = user.getId() + ":" + user.getRole().name() + ":" + System.currentTimeMillis();
+        String encoded = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        return encoded + "." + sign(encoded);
+    }
+
+    public Optional<User> resolve(String token) {
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length != 2 || !sign(parts[0]).equals(parts[1])) return Optional.empty();
+
+            String payload = new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8);
+            String[] fields = payload.split(":");
+            long issuedAt = Long.parseLong(fields[2]);
+            if (System.currentTimeMillis() - issuedAt > VALIDITY_MS) return Optional.empty();
+
+            return userRepository.findById(Long.parseLong(fields[0])).filter(User::isActive);
+        } catch (Exception ex) {
+            return Optional.empty();
+        }
+    }
+
+    private String sign(String data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to sign token", ex);
+        }
+    }
+}
