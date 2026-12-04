@@ -1,0 +1,160 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.CartDto;
+import com.foodordering.enums.Availability;
+import com.foodordering.exception.InvalidOperationException;
+import com.foodordering.exception.OutOfStockException;
+import com.foodordering.exception.ResourceNotFoundException;
+import com.foodordering.model.CartItem;
+import com.foodordering.model.Coupon;
+import com.foodordering.model.FoodItem;
+import com.foodordering.model.User;
+import com.foodordering.repository.CartItemRepository;
+import com.foodordering.repository.CouponRepository;
+import com.foodordering.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+
+/** Cart operations plus subtotal / coupon maths shared with checkout. */
+@Service
+public class CartService {
+
+    public static final double DELIVERY_FEE = 30;
+    public static final double FREE_DELIVERY_ABOVE = 499;
+
+    private final CartItemRepository cartRepository;
+    private final CouponRepository couponRepository;
+    private final UserRepository userRepository;
+    private final CatalogService catalogService;
+    private final DtoMapper mapper;
+
+    public CartService(CartItemRepository cartRepository, CouponRepository couponRepository,
+                       UserRepository userRepository, CatalogService catalogService, DtoMapper mapper) {
+        this.cartRepository = cartRepository;
+        this.couponRepository = couponRepository;
+        this.userRepository = userRepository;
+        this.catalogService = catalogService;
+        this.mapper = mapper;
+    }
+
+    @Transactional(readOnly = true)
+    public CartDto getCart(Long customerId, String couponCode) {
+        return build(cartRepository.findByCustomerId(customerId), couponCode);
+    }
+
+    @Transactional
+    public CartDto addItem(Long customerId, Long foodId, int quantity) {
+        if (quantity <= 0) throw new InvalidOperationException("Quantity must be at least 1.");
+
+        User customer = userRepository.findById(customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer", customerId));
+        FoodItem food = catalogService.findFood(foodId);
+
+        if (food.getAvailability() == Availability.OUT_OF_STOCK || !food.isActive()) {
+            throw new OutOfStockException(food.getName(), 0);
+        }
+
+        List<CartItem> existing = cartRepository.findByCustomerId(customerId);
+        boolean differentRestaurant = existing.stream()
+                .anyMatch(c -> !c.getFoodItem().getRestaurant().getId().equals(food.getRestaurant().getId()));
+        if (differentRestaurant) {
+            throw new InvalidOperationException(
+                    "Your cart already has items from another restaurant. Clear it before adding "
+                            + food.getName() + ".", "my-order");
+        }
+
+        Optional<CartItem> line = cartRepository.findByCustomerIdAndFoodItemId(customerId, foodId);
+        int newQuantity = line.map(CartItem::getQuantity).orElse(0) + quantity;
+        if (newQuantity > food.getStockCount()) {
+            throw new OutOfStockException(food.getName(), food.getStockCount());
+        }
+
+        CartItem item = line.orElseGet(() -> new CartItem(customer, food, 0));
+        item.setQuantity(newQuantity);
+        cartRepository.save(item);
+
+        return getCart(customerId, null);
+    }
+
+    @Transactional
+    public CartDto updateQuantity(Long cartItemId, int quantity) {
+        CartItem item = cartRepository.findById(cartItemId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cart item", cartItemId));
+        Long customerId = item.getCustomer().getId();
+
+        if (quantity <= 0) {
+            cartRepository.delete(item);
+            return getCart(customerId, null);
+        }
+        if (quantity > item.getFoodItem().getStockCount()) {
+            throw new OutOfStockException(item.getFoodItem().getName(), item.getFoodItem().getStockCount());
+        }
+        item.setQuantity(quantity);
+        cartRepository.save(item);
+        return getCart(customerId, null);
+    }
+
+    @Transactional
+    public CartDto removeItem(Long cartItemId) {
+        CartItem item = cartRepository.findById(cartItemId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cart item", cartItemId));
+        Long customerId = item.getCustomer().getId();
+        cartRepository.delete(item);
+        return getCart(customerId, null);
+    }
+
+    @Transactional
+    public void clear(Long customerId) {
+        cartRepository.deleteByCustomerId(customerId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CartItem> rawCart(Long customerId) {
+        return cartRepository.findByCustomerId(customerId);
+    }
+
+    /** Shared totals calculation, also used when placing an order. */
+    public CartDto build(List<CartItem> items, String couponCode) {
+        CartDto dto = new CartDto();
+        for (CartItem item : items) {
+            CartDto.Line line = new CartDto.Line();
+            line.cartItemId = item.getId();
+            line.food = mapper.toFoodDto(item.getFoodItem());
+            line.quantity = item.getQuantity();
+            line.lineTotal = round(item.lineTotal());
+            dto.lines.add(line);
+            dto.subtotal += item.lineTotal();
+            dto.itemCount += item.getQuantity();
+        }
+        if (!items.isEmpty()) {
+            dto.restaurantId = items.get(0).getFoodItem().getRestaurant().getId();
+            dto.restaurantName = items.get(0).getFoodItem().getRestaurant().getName();
+        }
+        dto.subtotal = round(dto.subtotal);
+
+        if (couponCode != null && !couponCode.isBlank()) {
+            Coupon coupon = couponRepository.findByCodeIgnoreCase(couponCode.trim())
+                    .filter(Coupon::isActive)
+                    .orElseThrow(() -> new InvalidOperationException(
+                            "\"" + couponCode + "\" isn't a valid coupon code.", "payment"));
+            if (dto.subtotal < coupon.getMinOrderValue()) {
+                throw new InvalidOperationException(
+                        coupon.getCode() + " applies on orders above Rs." + (int) coupon.getMinOrderValue() + ".", "payment");
+            }
+            dto.discount = coupon.discountFor(dto.subtotal);
+            dto.couponCode = coupon.getCode();
+            dto.couponMessage = "You saved Rs." + (int) dto.discount + " with " + coupon.getCode();
+        }
+
+        dto.deliveryFee = dto.subtotal >= FREE_DELIVERY_ABOVE || dto.subtotal == 0 ? 0 : DELIVERY_FEE;
+        dto.total = round(Math.max(0, dto.subtotal - dto.discount) + dto.deliveryFee);
+        return dto;
+    }
+
+    private double round(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+}
