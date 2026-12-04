@@ -1,0 +1,132 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.FoodDto;
+import com.foodordering.dto.OrderDtos;
+import com.foodordering.enums.Availability;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.enums.Role;
+import com.foodordering.model.FoodItem;
+import com.foodordering.model.Order;
+import com.foodordering.repository.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Aggregations behind the restaurant and admin dashboards. */
+@Service
+public class DashboardService {
+
+    private final OrderRepository orderRepository;
+    private final FoodItemRepository foodRepository;
+    private final UserRepository userRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final DeliveryAgentRepository agentRepository;
+    private final PaymentRepository paymentRepository;
+    private final ReviewRepository reviewRepository;
+    private final DtoMapper mapper;
+
+    public DashboardService(OrderRepository orderRepository, FoodItemRepository foodRepository,
+                            UserRepository userRepository, RestaurantRepository restaurantRepository,
+                            DeliveryAgentRepository agentRepository, PaymentRepository paymentRepository,
+                            ReviewRepository reviewRepository, DtoMapper mapper) {
+        this.orderRepository = orderRepository;
+        this.foodRepository = foodRepository;
+        this.userRepository = userRepository;
+        this.restaurantRepository = restaurantRepository;
+        this.agentRepository = agentRepository;
+        this.paymentRepository = paymentRepository;
+        this.reviewRepository = reviewRepository;
+        this.mapper = mapper;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> restaurantDashboard(Long restaurantId) {
+        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+        List<Order> all = orderRepository.findByRestaurantIdOrderByCreatedAtDesc(restaurantId);
+        List<Order> today = orderRepository.findTodayOrders(restaurantId, startOfDay);
+
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("todayOrders", today.size());
+        stats.put("pendingOrders", count(all, OrderStatus.PLACED));
+        stats.put("confirmedOrders", count(all, OrderStatus.CONFIRMED));
+        stats.put("preparingOrders", count(all, OrderStatus.PREPARING));
+        stats.put("readyOrders", count(all, OrderStatus.READY));
+        stats.put("outForDelivery", count(all, OrderStatus.OUT_FOR_DELIVERY));
+        stats.put("completedOrders", count(all, OrderStatus.DELIVERED));
+        stats.put("cancelledOrders", count(all, OrderStatus.CANCELLED));
+        stats.put("revenue", round(orderRepository.revenueForRestaurant(restaurantId)));
+        stats.put("todayRevenue", round(today.stream()
+                .filter(o -> o.getStatus() == OrderStatus.DELIVERED)
+                .mapToDouble(Order::getTotal).sum()));
+        stats.put("averageOrderValue", round(all.stream()
+                .filter(o -> o.getStatus() == OrderStatus.DELIVERED)
+                .mapToDouble(Order::getTotal).average().orElse(0)));
+
+        List<FoodItem> menu = foodRepository.findByRestaurantIdAndActiveTrue(restaurantId);
+        stats.put("menuSize", menu.size());
+        stats.put("outOfStockCount", menu.stream().filter(f -> f.getAvailability() == Availability.OUT_OF_STOCK).count());
+
+        List<FoodDto> popular = menu.stream()
+                .sorted(Comparator.comparingInt(FoodItem::getTimesOrdered).reversed())
+                .limit(5).map(mapper::toFoodDto).toList();
+
+        List<FoodDto> lowStock = menu.stream()
+                .filter(f -> f.getAvailability() != Availability.AVAILABLE)
+                .sorted(Comparator.comparingInt(FoodItem::getStockCount))
+                .map(mapper::toFoodDto).toList();
+
+        List<OrderDtos.OrderDto> recent = all.stream().limit(8)
+                .map(o -> mapper.toOrderDto(o, false, null)).toList();
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("stats", stats);
+        payload.put("popularItems", popular);
+        payload.put("lowStockItems", lowStock);
+        payload.put("recentOrders", recent);
+        return payload;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> adminDashboard() {
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("totalCustomers", userRepository.countByRole(Role.CUSTOMER));
+        stats.put("totalRestaurants", restaurantRepository.count());
+        stats.put("totalOrders", orderRepository.count());
+        stats.put("totalAgents", agentRepository.count());
+        stats.put("revenue", round(orderRepository.totalRevenue()));
+        stats.put("activeOrders", orderRepository.countByStatusIn(List.of(
+                OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.PREPARING,
+                OrderStatus.READY, OrderStatus.ASSIGNED, OrderStatus.OUT_FOR_DELIVERY)));
+        stats.put("totalFoodItems", foodRepository.count());
+        stats.put("totalReviews", reviewRepository.count());
+        stats.put("totalPayments", paymentRepository.count());
+
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        for (OrderStatus status : OrderStatus.values()) {
+            byStatus.put(status.name(), orderRepository.countByStatusIn(List.of(status)));
+        }
+
+        List<OrderDtos.OrderDto> recent = orderRepository.findTop20ByOrderByCreatedAtDesc().stream()
+                .limit(10).map(o -> mapper.toOrderDto(o, false, null)).toList();
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("stats", stats);
+        payload.put("ordersByStatus", byStatus);
+        payload.put("recentOrders", recent);
+        return payload;
+    }
+
+    private long count(List<Order> orders, OrderStatus status) {
+        return orders.stream().filter(o -> o.getStatus() == status).count();
+    }
+
+    private double round(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+}
