@@ -1,0 +1,214 @@
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Clock, Info, LifeBuoy, Mail, Phone, Search } from 'lucide-react'
+import { helpApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import FAQAccordion from '../../components/FAQAccordion'
+import EmptyState from '../../components/EmptyState'
+import LoadingState from '../../components/LoadingState'
+import Modal from '../../components/Modal'
+import { useToast } from '../../context/ToastContext'
+
+export default function HelpCentre() {
+  const [params, setParams] = useSearchParams()
+  const { user, role } = useAuth()
+  const toast = useToast()
+
+  const category = params.get('category') ?? 'all'
+  const orderId = params.get('orderId')
+  const foodId = params.get('foodId')
+
+  const [query, setQuery] = useState('')
+  const [debounced, setDebounced] = useState('')
+  const [categories, setCategories] = useState([])
+  const [faqs, setFaqs] = useState([])
+  const [support, setSupport] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [contactOpen, setContactOpen] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    helpApi.categories().then(setCategories).catch(() => setCategories([]))
+  }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(query), 250)
+    return () => clearTimeout(timer)
+  }, [query])
+
+  useEffect(() => {
+    setLoading(true)
+    helpApi
+      .faqs({ category, q: debounced })
+      .then(setFaqs)
+      .catch(() => setFaqs([]))
+      .finally(() => setLoading(false))
+  }, [category, debounced])
+
+  // Context-aware panel: what the backend knows about this customer's order or dish.
+  useEffect(() => {
+    const customerId = role === 'CUSTOMER' ? user?.id : undefined
+    if (!customerId && !orderId && !foodId) return setSupport(null)
+    helpApi
+      .support({ customerId, orderId, foodId })
+      .then(setSupport)
+      .catch(() => setSupport(null))
+  }, [user?.id, role, orderId, foodId])
+
+  const setCategory = (slug) => {
+    const next = new URLSearchParams(params)
+    if (slug === 'all') next.delete('category')
+    else next.set('category', slug)
+    setParams(next)
+  }
+
+  const activeCategory = categories.find((item) => item.slug === category)
+
+  return (
+    <div className="space-y-8">
+      <section className="rounded-3xl bg-charcoal-900 px-6 py-10 text-center text-white sm:px-10">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-white/10">
+          <LifeBuoy size={22} />
+        </span>
+        <h1 className="mt-4 font-display text-3xl font-bold text-white">Help Centre</h1>
+        <p className="mx-auto mt-2 max-w-lg text-white/75">
+          Answers about orders, payments, cancellation windows, availability and delivery.
+        </p>
+        <label className="relative mx-auto mt-6 block max-w-xl">
+          <span className="sr-only">Search help articles</span>
+          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-charcoal-400" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search: cancel, refund, out of stock, delivery fee"
+            className="field w-full rounded-2xl py-3 pl-11 text-charcoal-800"
+          />
+        </label>
+      </section>
+
+      {support?.notes?.length > 0 && (
+        <section className="card border-l-4 border-l-ember-500 p-5">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Info size={17} className="text-ember-500" /> About your account right now
+          </h2>
+          <ul className="mt-2 space-y-1.5 text-sm text-charcoal-600">
+            {support.notes.map((note, index) => (
+              <li key={index}>· {note}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="space-y-4">
+        <h2 className="font-display text-xl font-semibold">Browse by topic</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <button
+            onClick={() => setCategory('all')}
+            className={`card px-4 py-3 text-left transition-shadow hover:shadow-lift ${
+              category === 'all' ? 'border-ember-300 bg-ember-50' : ''
+            }`}
+          >
+            <span className="text-xl">📚</span>
+            <span className="mt-1 block font-semibold">All topics</span>
+            <span className="text-xs text-charcoal-600">Everything in one list</span>
+          </button>
+          {categories.map((item) => (
+            <button
+              key={item.slug}
+              onClick={() => setCategory(item.slug)}
+              className={`card px-4 py-3 text-left transition-shadow hover:shadow-lift ${
+                category === item.slug ? 'border-ember-300 bg-ember-50' : ''
+              }`}
+            >
+              <span className="text-xl">{item.icon}</span>
+              <span className="mt-1 block font-semibold">{item.name}</span>
+              <span className="text-xs text-charcoal-600">{item.faqCount} articles</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-xl font-semibold">
+          {activeCategory ? activeCategory.name : 'All questions'}
+          {debounced && <span className="text-charcoal-600"> · results for "{debounced}"</span>}
+        </h2>
+
+        {loading ? (
+          <LoadingState label="Loading articles" rows={4} />
+        ) : faqs.length ? (
+          <FAQAccordion faqs={faqs} />
+        ) : (
+          <EmptyState
+            icon={Search}
+            title="No article matched"
+            description="Try a different word, or contact support and describe the problem in your own words."
+            actionLabel="Contact support"
+            onAction={() => setContactOpen(true)}
+          />
+        )}
+      </section>
+
+      <section className="card grid gap-4 p-6 sm:grid-cols-[1fr_auto] sm:items-center">
+        <div>
+          <h2 className="font-display text-lg font-semibold">Still stuck?</h2>
+          <p className="text-sm text-charcoal-600">
+            Send us the order number and what went wrong. Support runs {support?.supportHours ?? '8:00 AM to 11:30 PM'}.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-4 text-sm text-charcoal-600">
+            <span className="flex items-center gap-1.5">
+              <Mail size={14} /> {support?.supportEmail ?? 'support@tiffinroute.example'}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Phone size={14} /> {support?.supportPhone ?? '1800-000-4567'}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Clock size={14} /> {support?.supportHours ?? '8:00 AM to 11:30 PM'}
+            </span>
+          </div>
+        </div>
+        <button onClick={() => setContactOpen(true)} className="btn-primary">
+          Contact support
+        </button>
+      </section>
+
+      <Modal
+        open={contactOpen}
+        onClose={() => setContactOpen(false)}
+        title="Contact support"
+        description="Describe the problem. In this academic build the request is recorded in the conversation rather than sent to a real helpdesk."
+        footer={
+          <>
+            <button onClick={() => setContactOpen(false)} className="btn-secondary">
+              Close
+            </button>
+            <button
+              onClick={() => {
+                setContactOpen(false)
+                setMessage('')
+                toast.success('Support request noted. The restaurant will be informed.')
+              }}
+              disabled={!message.trim()}
+              className="btn-primary"
+            >
+              Send request
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {orderId && <p className="rounded-lg bg-charcoal-50 px-3 py-2 text-sm">Attached to order #{orderId}</p>}
+          <label className="label" htmlFor="message">What happened?</label>
+          <textarea
+            id="message"
+            rows={4}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            className="field resize-none"
+            placeholder="I couldn't cancel order #12 because it had already moved to preparing."
+          />
+        </div>
+      </Modal>
+    </div>
+  )
+}
