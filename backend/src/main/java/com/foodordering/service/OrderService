@@ -1,0 +1,270 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.CartDto;
+import com.foodordering.dto.OrderDtos;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.enums.PaymentMethod;
+import com.foodordering.enums.PaymentStatus;
+import com.foodordering.exception.*;
+import com.foodordering.model.*;
+import com.foodordering.repository.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+/** Checkout, lifecycle transitions, cancellation rules and the smart queue. */
+@Service
+public class OrderService {
+
+    /** Legal forward moves. Anything else is rejected. */
+    private static final Map<OrderStatus, OrderStatus> NEXT = new EnumMap<>(Map.of(
+            OrderStatus.PLACED, OrderStatus.CONFIRMED,
+            OrderStatus.CONFIRMED, OrderStatus.PREPARING,
+            OrderStatus.PREPARING, OrderStatus.READY,
+            OrderStatus.READY, OrderStatus.ASSIGNED,
+            OrderStatus.ASSIGNED, OrderStatus.OUT_FOR_DELIVERY,
+            OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED));
+
+    private final OrderRepository orderRepository;
+    private final FoodItemRepository foodRepository;
+    private final PaymentRepository paymentRepository;
+    private final ReviewRepository reviewRepository;
+    private final UserRepository userRepository;
+    private final CartService cartService;
+    private final RecommendationService recommendationService;
+    private final PriorityService priorityService;
+    private final DeliveryService deliveryService;
+    private final DtoMapper mapper;
+
+    public OrderService(OrderRepository orderRepository, FoodItemRepository foodRepository,
+                        PaymentRepository paymentRepository, ReviewRepository reviewRepository,
+                        UserRepository userRepository, CartService cartService,
+                        RecommendationService recommendationService, PriorityService priorityService,
+                        DeliveryService deliveryService, DtoMapper mapper) {
+        this.orderRepository = orderRepository;
+        this.foodRepository = foodRepository;
+        this.paymentRepository = paymentRepository;
+        this.reviewRepository = reviewRepository;
+        this.userRepository = userRepository;
+        this.cartService = cartService;
+        this.recommendationService = recommendationService;
+        this.priorityService = priorityService;
+        this.deliveryService = deliveryService;
+        this.mapper = mapper;
+    }
+
+    /* --------------------------------- checkout --------------------------------- */
+
+    @Transactional
+    public OrderDtos.OrderDto placeOrder(OrderDtos.PlaceOrderRequest request) {
+        User customer = userRepository.findById(request.customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer", request.customerId));
+
+        List<CartItem> cart = cartService.rawCart(customer.getId());
+        if (cart.isEmpty()) {
+            throw new InvalidOperationException("Your cart is empty. Add a dish before checking out.", "my-order");
+        }
+
+        // Re-check stock at checkout: someone else may have bought the last one.
+        for (CartItem line : cart) {
+            FoodItem food = line.getFoodItem();
+            if (!food.isOrderable(line.getQuantity())) {
+                throw new OutOfStockException(food.getName(), food.getStockCount());
+            }
+        }
+
+        CartDto totals = cartService.build(cart, request.couponCode);
+
+        Order order = new Order();
+        order.setCustomer(customer);
+        order.setRestaurant(cart.get(0).getFoodItem().getRestaurant());
+        order.setSubtotal(totals.subtotal);
+        order.setDiscount(totals.discount);
+        order.setDeliveryFee(totals.deliveryFee);
+        order.setTotal(totals.total);
+        order.setCouponCode(totals.couponCode);
+        order.setPaymentMethod(request.paymentMethod == null ? PaymentMethod.COD : request.paymentMethod);
+        order.setStatus(OrderStatus.PLACED);
+        order.setDeliveryAddress(request.deliveryAddress == null || request.deliveryAddress.isBlank()
+                ? customer.getAddress() : request.deliveryAddress);
+        order.setPromisedMinutes(order.getRestaurant().getDeliveryTimeMins() + 10);
+
+        for (CartItem line : cart) {
+            FoodItem food = line.getFoodItem();
+            OrderItem item = new OrderItem();
+            item.setFoodItem(food);
+            item.setFoodName(food.getName());
+            item.setPrice(food.getPrice());
+            item.setQuantity(line.getQuantity());
+            item.setPrepTimeMins(food.getPrepTimeMins());
+            order.addItem(item);
+
+            // Stock drops on every successful order; availability recomputes itself.
+            food.reduceStock(line.getQuantity());
+            foodRepository.save(food);
+        }
+
+        order.setPriorityScore(priorityService.calculateScore(order));
+        order = orderRepository.save(order);
+
+        // Simulated payment: UPI/Card settle instantly, COD stays pending until delivery.
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setMethod(order.getPaymentMethod());
+        payment.setAmount(order.getTotal());
+        payment.setStatus(order.getPaymentMethod() == PaymentMethod.COD ? PaymentStatus.PENDING : PaymentStatus.PAID);
+        payment.setTxnRef("SIM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        paymentRepository.save(payment);
+
+        recommendationService.recordOrder(order);
+        cartService.clear(customer.getId());
+
+        return toDto(order);
+    }
+
+    /* --------------------------------- reads --------------------------------- */
+
+    @Transactional(readOnly = true)
+    public List<OrderDtos.OrderDto> customerOrders(Long customerId) {
+        return orderRepository.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()
+                .map(this::toDto).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public OrderDtos.OrderDto getOrder(Long orderId) {
+        return toDto(findOrder(orderId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderDtos.OrderDto> restaurantOrders(Long restaurantId, OrderStatus status) {
+        return orderRepository.findByRestaurantIdOrderByCreatedAtDesc(restaurantId).stream()
+                .filter(o -> status == null || o.getStatus() == status)
+                .map(this::toDto).toList();
+    }
+
+    /**
+     * Smart Order Queue: live orders that still need kitchen work, ranked by the
+     * PriorityQueue in PriorityService.
+     */
+    @Transactional
+    public List<OrderDtos.OrderDto> smartQueue(Long restaurantId) {
+        List<Order> live = orderRepository.findByRestaurantIdAndStatusIn(restaurantId,
+                List.of(OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.PREPARING));
+        List<Order> ranked = priorityService.buildQueue(live);
+        orderRepository.saveAll(ranked);
+        return ranked.stream().map(this::toDto).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> priorityBreakdown(Long orderId) {
+        return priorityService.explain(findOrder(orderId));
+    }
+
+    /* --------------------------------- transitions --------------------------------- */
+
+    /** Restaurant-side transitions plus the automatic hand-off to delivery. */
+    @Transactional
+    public OrderDtos.OrderDto updateStatus(Long orderId, OrderStatus target) {
+        Order order = findOrder(orderId);
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new InvalidOperationException("Order #" + orderId + " was cancelled and can't move forward.");
+        }
+        if (target == null || NEXT.get(order.getStatus()) != target) {
+            throw new InvalidOperationException("Order #" + orderId + " is " + order.getStatus()
+                    + ". The only valid next step is " + NEXT.getOrDefault(order.getStatus(), OrderStatus.DELIVERED) + ".");
+        }
+
+        order.setStatus(target);
+
+        // READY hands the order to a delivery agent right away.
+        if (target == OrderStatus.READY) {
+            Optional<DeliveryAgent> agent = deliveryService.assignAgent(order);
+            if (agent.isEmpty()) {
+                orderRepository.save(order);
+                throw new NoAgentAvailableException();
+            }
+        }
+
+        if (target == OrderStatus.DELIVERED) {
+            order.setDeliveredAt(LocalDateTime.now());
+        }
+
+        order.setPriorityScore(priorityService.calculateScore(order));
+        return toDto(orderRepository.save(order));
+    }
+
+    /** Retry assignment for a READY order that had no free agent earlier. */
+    @Transactional
+    public OrderDtos.OrderDto retryAssignment(Long orderId) {
+        Order order = findOrder(orderId);
+        if (order.getStatus() != OrderStatus.READY) {
+            throw new InvalidOperationException("Only a READY order can be assigned to an agent.");
+        }
+        deliveryService.assignAgent(order).orElseThrow(NoAgentAvailableException::new);
+        return toDto(order);
+    }
+
+    /** Restaurant staff override the suggested priority; null restores the computed score. */
+    @Transactional
+    public OrderDtos.OrderDto overridePriority(Long orderId, Integer manualPriority) {
+        Order order = findOrder(orderId);
+        if (manualPriority != null && (manualPriority < 0 || manualPriority > 100)) {
+            throw new InvalidOperationException("Priority must be between 0 and 100.");
+        }
+        order.setManualPriority(manualPriority);
+        return toDto(orderRepository.save(order));
+    }
+
+    /* --------------------------------- cancellation --------------------------------- */
+
+    /**
+     * Rule-based cancellation: allowed while PLACED or CONFIRMED only.
+     * Cancelling puts the stock back and refunds any prepaid amount.
+     */
+    @Transactional
+    public OrderDtos.OrderDto cancelOrder(Long orderId, String reason) {
+        Order order = findOrder(orderId);
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new InvalidOperationException("Order #" + orderId + " is already cancelled.");
+        }
+        if (!order.getStatus().isCancellable()) {
+            throw new InvalidCancellationException(orderId, order.getStatus());
+        }
+
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setCancelReason(reason == null || reason.isBlank() ? "Cancelled by customer" : reason);
+
+        for (OrderItem item : order.getItems()) {
+            FoodItem food = item.getFoodItem();
+            if (food != null) {
+                food.restoreStock(item.getQuantity());
+                foodRepository.save(food);
+            }
+        }
+
+        paymentRepository.findByOrderId(orderId).ifPresent(payment -> {
+            if (payment.getStatus() == PaymentStatus.PAID) payment.setStatus(PaymentStatus.REFUNDED);
+            paymentRepository.save(payment);
+        });
+
+        return toDto(orderRepository.save(order));
+    }
+
+    /* --------------------------------- helpers --------------------------------- */
+
+    @Transactional(readOnly = true)
+    public Order findOrder(Long orderId) {
+        return orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+    }
+
+    private OrderDtos.OrderDto toDto(Order order) {
+        String paymentStatus = paymentRepository.findByOrderId(order.getId())
+                .map(p -> p.getStatus().name()).orElse(null);
+        return mapper.toOrderDto(order, reviewRepository.existsByOrderId(order.getId()), paymentStatus);
+    }
+}
