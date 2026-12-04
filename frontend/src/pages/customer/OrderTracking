@@ -1,0 +1,293 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft, Bike, LifeBuoy, Phone, RefreshCw, Store } from 'lucide-react'
+import { orderApi, reviewApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import OrderTimeline from '../../components/OrderTimeline'
+import StatusBadge from '../../components/StatusBadge'
+import StarRating from '../../components/StarRating'
+import Modal from '../../components/Modal'
+import ErrorState from '../../components/ErrorState'
+import LoadingState from '../../components/LoadingState'
+import { rupees } from '../../components/FoodCard'
+
+export default function OrderTracking() {
+  const { id } = useParams()
+  const { user } = useAuth()
+  const toast = useToast()
+
+  const [order, setOrder] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [rating, setRating] = useState(5)
+  const [comment, setComment] = useState('')
+
+  const load = async () => {
+    setError('')
+    try {
+      setOrder(await orderApi.one(id))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  // A live order refreshes on its own, so the customer sees the kitchen move.
+  useEffect(() => {
+    if (!order || ['DELIVERED', 'CANCELLED'].includes(order.status)) return undefined
+    const timer = setInterval(load, 15000)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.status])
+
+  const cancel = async () => {
+    setBusy(true)
+    try {
+      const updated = await orderApi.cancel(order.id, reason)
+      setOrder(updated)
+      setCancelOpen(false)
+      toast.success(`Order #${updated.id} was cancelled and the stock has been returned.`)
+    } catch (err) {
+      setCancelOpen(false)
+      // An InvalidCancellationException carries helpTopic, so the toast links to the Help Centre.
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitReview = async () => {
+    setBusy(true)
+    try {
+      await reviewApi.submit({
+        customerId: user.id,
+        restaurantId: order.restaurantId,
+        orderId: order.id,
+        rating,
+        comment,
+      })
+      setReviewOpen(false)
+      toast.success('Thanks for the review.')
+      load()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+  if (loading || !order) return <LoadingState label="Loading order" rows={5} />
+
+  return (
+    <div className="space-y-6">
+      <Link to="/orders" className="btn-ghost -ml-2 w-fit px-2">
+        <ArrowLeft size={16} /> All orders
+      </Link>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold">Order #{order.id}</h1>
+            <StatusBadge status={order.status} />
+          </div>
+          <p className="text-sm text-charcoal-600">
+            Placed {order.createdAt} · {order.restaurantName}
+          </p>
+        </div>
+        <button onClick={load} className="btn-secondary">
+          <RefreshCw size={15} /> Refresh
+        </button>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-5">
+          <section className="card p-5">
+            <h2 className="mb-4 font-display text-lg font-semibold">Progress</h2>
+            <OrderTimeline status={order.status} />
+            {order.status !== 'CANCELLED' && order.status !== 'DELIVERED' && (
+              <p className="mt-4 rounded-lg bg-charcoal-50 px-3 py-2 text-xs text-charcoal-600">
+                This page refreshes itself every 15 seconds while the order is live.
+              </p>
+            )}
+          </section>
+
+          {order.agentName && (
+            <section className="card flex flex-wrap items-center justify-between gap-4 p-5">
+              <div className="flex items-center gap-3">
+                <span className="grid h-11 w-11 place-items-center rounded-xl bg-ember-50 text-ember-600">
+                  <Bike size={20} />
+                </span>
+                <div>
+                  <p className="font-semibold">{order.agentName}</p>
+                  <p className="text-sm text-charcoal-600">{order.agentVehicle}</p>
+                </div>
+              </div>
+              {order.agentPhone && (
+                <a href={`tel:${order.agentPhone}`} className="btn-secondary">
+                  <Phone size={15} /> {order.agentPhone}
+                </a>
+              )}
+            </section>
+          )}
+
+          <section className="card p-5">
+            <h2 className="mb-3 font-display text-lg font-semibold">Items</h2>
+            <ul className="space-y-2 text-sm">
+              {order.items.map((item, index) => (
+                <li key={index} className="flex justify-between gap-3">
+                  <span className="text-charcoal-600">
+                    {item.quantity} × {item.name}
+                  </span>
+                  <span className="font-medium">{rupees(item.lineTotal)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <aside className="space-y-4">
+          <section className="card space-y-2 p-5 text-sm">
+            <h2 className="font-display text-lg font-semibold">Bill</h2>
+            <div className="flex justify-between">
+              <span className="text-charcoal-600">Item total</span>
+              <span>{rupees(order.subtotal)}</span>
+            </div>
+            {order.discount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Discount ({order.couponCode})</span>
+                <span>- {rupees(order.discount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-charcoal-600">Delivery fee</span>
+              <span>{order.deliveryFee === 0 ? 'Free' : rupees(order.deliveryFee)}</span>
+            </div>
+            <hr className="border-charcoal-100" />
+            <div className="flex justify-between font-display text-lg font-semibold">
+              <span>Total</span>
+              <span>{rupees(order.total)}</span>
+            </div>
+            <p className="pt-1 text-xs text-charcoal-600">
+              {order.paymentMethod} · {order.paymentStatus}
+            </p>
+          </section>
+
+          <section className="card space-y-2 p-5 text-sm">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <Store size={16} className="text-charcoal-400" /> Delivering to
+            </h2>
+            <p className="text-charcoal-600">{order.deliveryAddress}</p>
+          </section>
+
+          <div className="space-y-2">
+            {order.cancellable && (
+              <button onClick={() => setCancelOpen(true)} className="btn-danger w-full">
+                Cancel order
+              </button>
+            )}
+
+            {!order.cancellable && order.status !== 'DELIVERED' && order.status !== 'CANCELLED' && (
+              <div className="card space-y-2 p-4 text-sm">
+                <p className="font-semibold">Cancellation is closed</p>
+                <p className="text-charcoal-600">
+                  The kitchen has already started this order, so it can't be cancelled from here. The Help Centre
+                  explains the window and how to raise a request.
+                </p>
+                <Link to="/help?category=cancellation-refund" className="btn-secondary w-full">
+                  <LifeBuoy size={15} /> Cancellation & Refund help
+                </Link>
+              </div>
+            )}
+
+            {order.status === 'DELIVERED' && !order.reviewed && (
+              <button onClick={() => setReviewOpen(true)} className="btn-primary w-full">
+                Rate this order
+              </button>
+            )}
+
+            {order.status === 'DELIVERED' && order.reviewed && (
+              <p className="card p-4 text-sm text-charcoal-600">You've already reviewed this order. Thank you.</p>
+            )}
+
+            <Link to={`/help?orderId=${order.id}`} className="btn-secondary w-full">
+              <LifeBuoy size={15} /> Get help with this order
+            </Link>
+          </div>
+        </aside>
+      </div>
+
+      <Modal
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        title={`Cancel order #${order.id}?`}
+        description="Cancellation is allowed while an order is placed or confirmed. The stock goes back to the restaurant and any prepaid amount is refunded."
+        footer={
+          <>
+            <button onClick={() => setCancelOpen(false)} className="btn-secondary">
+              Keep order
+            </button>
+            <button onClick={cancel} disabled={busy} className="btn-danger">
+              {busy ? 'Cancelling' : 'Cancel order'}
+            </button>
+          </>
+        }
+      >
+        <label className="label" htmlFor="reason">Reason (optional)</label>
+        <input
+          id="reason"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          className="field"
+          placeholder="Ordered by mistake"
+        />
+      </Modal>
+
+      <Modal
+        open={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        title={`Rate ${order.restaurantName}`}
+        footer={
+          <>
+            <button onClick={() => setReviewOpen(false)} className="btn-secondary">
+              Not now
+            </button>
+            <button onClick={submitReview} disabled={busy} className="btn-primary">
+              {busy ? 'Submitting' : 'Submit review'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <span className="label">Your rating</span>
+            <StarRating value={rating} onChange={setRating} size={26} label="Rating" />
+          </div>
+          <div>
+            <label className="label" htmlFor="comment">Comments</label>
+            <textarea
+              id="comment"
+              rows={3}
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+              className="field resize-none"
+              placeholder="How was the food and the delivery?"
+            />
+          </div>
+        </div>
+      </Modal>
+    </div>
+  )
+}
