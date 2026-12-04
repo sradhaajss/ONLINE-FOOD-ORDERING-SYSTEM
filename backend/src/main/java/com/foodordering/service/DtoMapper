@@ -1,0 +1,198 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.*;
+import com.foodordering.enums.Availability;
+import com.foodordering.enums.OrderStatus;
+import com.foodordering.enums.PriorityLevel;
+import com.foodordering.model.*;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+/** Converts entities into the flat shapes the React app consumes. */
+@Component
+public class DtoMapper {
+
+    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a");
+
+    public UserDto toUserDto(User user) {
+        UserDto dto = new UserDto();
+        dto.id = user.getId();
+        dto.name = user.getName();
+        dto.email = user.getEmail();
+        dto.phone = user.getPhone();
+        dto.address = user.getAddress();
+        dto.role = user.getRole();
+        dto.active = user.isActive();
+        dto.joinedOn = user.getCreatedAt() == null ? null : user.getCreatedAt().format(FMT);
+        return dto;
+    }
+
+    public RestaurantDto toRestaurantDto(Restaurant r, int menuSize) {
+        RestaurantDto dto = new RestaurantDto();
+        dto.id = r.getId();
+        dto.name = r.getName();
+        dto.cuisine = r.getCuisine();
+        dto.tagline = r.getTagline();
+        dto.address = r.getAddress();
+        dto.city = r.getCity();
+        dto.imageUrl = r.getImageUrl();
+        dto.rating = Math.round(r.getRating() * 10.0) / 10.0;
+        dto.ratingCount = r.getRatingCount();
+        dto.deliveryTimeMins = r.getDeliveryTimeMins();
+        dto.costForTwo = r.getCostForTwo();
+        dto.active = r.isActive();
+        dto.menuSize = menuSize;
+        return dto;
+    }
+
+    public FoodDto toFoodDto(FoodItem f) {
+        FoodDto dto = new FoodDto();
+        dto.id = f.getId();
+        dto.name = f.getName();
+        dto.description = f.getDescription();
+        dto.price = f.getPrice();
+        dto.imageUrl = f.getImageUrl();
+        dto.stockCount = f.getStockCount();
+        dto.lowStockThreshold = f.getLowStockThreshold();
+        dto.availability = f.getAvailability();
+        dto.availabilityLabel = availabilityLabel(f);
+        dto.prepTimeMins = f.getPrepTimeMins();
+        dto.veg = f.isVeg();
+        dto.rating = Math.round(f.getRating() * 10.0) / 10.0;
+        dto.timesOrdered = f.getTimesOrdered();
+        dto.active = f.isActive();
+        if (f.getCategory() != null) {
+            dto.categoryId = f.getCategory().getId();
+            dto.categoryName = f.getCategory().getName();
+        }
+        if (f.getRestaurant() != null) {
+            dto.restaurantId = f.getRestaurant().getId();
+            dto.restaurantName = f.getRestaurant().getName();
+        }
+        return dto;
+    }
+
+    private String availabilityLabel(FoodItem f) {
+        if (f.getAvailability() == Availability.OUT_OF_STOCK) return "Sold out";
+        if (f.getAvailability() == Availability.LOW_STOCK) return "Only " + f.getStockCount() + " left";
+        return "Available";
+    }
+
+    public OrderDtos.OrderDto toOrderDto(Order o, boolean reviewed, String paymentStatus) {
+        OrderDtos.OrderDto dto = new OrderDtos.OrderDto();
+        dto.id = o.getId();
+        dto.status = o.getStatus();
+        for (OrderItem item : o.getItems()) {
+            OrderDtos.OrderItemDto line = new OrderDtos.OrderItemDto();
+            line.foodId = item.getFoodItem() == null ? null : item.getFoodItem().getId();
+            line.name = item.getFoodName();
+            line.price = item.getPrice();
+            line.quantity = item.getQuantity();
+            line.lineTotal = item.lineTotal();
+            line.imageUrl = item.getFoodItem() == null ? null : item.getFoodItem().getImageUrl();
+            dto.items.add(line);
+        }
+        dto.subtotal = o.getSubtotal();
+        dto.discount = o.getDiscount();
+        dto.deliveryFee = o.getDeliveryFee();
+        dto.total = o.getTotal();
+        dto.couponCode = o.getCouponCode();
+        dto.paymentMethod = o.getPaymentMethod();
+        dto.paymentStatus = paymentStatus;
+        dto.priorityScore = o.getPriorityScore();
+        dto.manualPriority = o.getManualPriority();
+        dto.priorityLevel = PriorityLevel.fromScore(o.effectivePriority());
+        dto.waitingMinutes = waitingMinutes(o);
+        dto.promisedMinutes = o.getPromisedMinutes();
+        dto.createdAt = o.getCreatedAt() == null ? null : o.getCreatedAt().format(FMT);
+        dto.deliveredAt = o.getDeliveredAt() == null ? null : o.getDeliveredAt().format(FMT);
+        dto.deliveryAddress = o.getDeliveryAddress();
+        dto.cancelReason = o.getCancelReason();
+        dto.cancellable = o.getStatus().isCancellable();
+        dto.reviewed = reviewed;
+
+        User customer = o.getCustomer();
+        if (customer != null) {
+            dto.customerId = customer.getId();
+            dto.customerName = customer.getName();
+            dto.customerPhone = customer.getPhone();
+        }
+        Restaurant restaurant = o.getRestaurant();
+        if (restaurant != null) {
+            dto.restaurantId = restaurant.getId();
+            dto.restaurantName = restaurant.getName();
+            dto.restaurantAddress = restaurant.getAddress();
+        }
+        DeliveryAgent agent = o.getDeliveryAgent();
+        if (agent != null) {
+            dto.agentId = agent.getId();
+            dto.agentName = agent.getUser().getName();
+            dto.agentPhone = agent.getUser().getPhone();
+            dto.agentVehicle = agent.getVehicle() + " · " + agent.getVehicleNumber();
+        }
+        return dto;
+    }
+
+    public int waitingMinutes(Order o) {
+        if (o.getCreatedAt() == null) return 0;
+        LocalDateTime end = o.getStatus() == OrderStatus.DELIVERED && o.getDeliveredAt() != null
+                ? o.getDeliveredAt() : LocalDateTime.now();
+        return (int) Math.max(0, Duration.between(o.getCreatedAt(), end).toMinutes());
+    }
+
+    public MiscDtos.AgentDto toAgentDto(DeliveryAgent a) {
+        MiscDtos.AgentDto dto = new MiscDtos.AgentDto();
+        dto.id = a.getId();
+        dto.userId = a.getUser().getId();
+        dto.name = a.getUser().getName();
+        dto.email = a.getUser().getEmail();
+        dto.phone = a.getUser().getPhone();
+        dto.vehicle = a.getVehicle();
+        dto.vehicleNumber = a.getVehicleNumber();
+        dto.zone = a.getZone();
+        dto.status = a.getStatus();
+        dto.totalDeliveries = a.getTotalDeliveries();
+        dto.rating = a.getRating();
+        dto.active = a.isActive();
+        return dto;
+    }
+
+    public MiscDtos.FaqDto toFaqDto(Faq faq) {
+        MiscDtos.FaqDto dto = new MiscDtos.FaqDto();
+        dto.id = faq.getId();
+        dto.question = faq.getQuestion();
+        dto.answer = faq.getAnswer();
+        dto.tags = faq.getTags();
+        dto.categoryName = faq.getCategory().getName();
+        dto.categorySlug = faq.getCategory().getSlug();
+        return dto;
+    }
+
+    public MiscDtos.ReviewDto toReviewDto(Review r) {
+        MiscDtos.ReviewDto dto = new MiscDtos.ReviewDto();
+        dto.id = r.getId();
+        dto.restaurantId = r.getRestaurant().getId();
+        dto.customerId = r.getCustomer().getId();
+        dto.customerName = r.getCustomer().getName();
+        dto.orderId = r.getOrderId();
+        dto.rating = r.getRating();
+        dto.comment = r.getComment();
+        dto.createdAt = r.getCreatedAt() == null ? null : r.getCreatedAt().format(FMT);
+        return dto;
+    }
+
+    public MiscDtos.CouponDto toCouponDto(Coupon c) {
+        MiscDtos.CouponDto dto = new MiscDtos.CouponDto();
+        dto.id = c.getId();
+        dto.code = c.getCode();
+        dto.description = c.getDescription();
+        dto.discountPercent = c.getDiscountPercent();
+        dto.maxDiscount = c.getMaxDiscount();
+        dto.minOrderValue = c.getMinOrderValue();
+        dto.active = c.isActive();
+        return dto;
+    }
+}
