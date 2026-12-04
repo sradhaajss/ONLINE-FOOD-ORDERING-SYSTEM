@@ -1,0 +1,43 @@
+import { Link } from 'react-router-dom'
+import { ChevronRight, ShoppingBag } from 'lucide-react'
+import StatusBadge from './StatusBadge'
+import { rupees } from './FoodCard'
+
+export default function OrderCard({ order, actions }) {
+  return (
+    <article className="card p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="font-display text-base font-semibold">Order #{order.id}</h3>
+            <StatusBadge status={order.status} />
+          </div>
+          <p className="mt-0.5 text-sm text-charcoal-600">
+            {order.restaurantName} · {order.createdAt}
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="font-display text-lg font-semibold">{rupees(order.total)}</p>
+          <p className="text-xs text-charcoal-600">{order.items.length} item{order.items.length > 1 ? 's' : ''}</p>
+        </div>
+      </div>
+
+      <ul className="mt-3 space-y-1 text-sm text-charcoal-600">
+        {order.items.slice(0, 3).map((item, index) => (
+          <li key={index} className="flex items-center gap-2">
+            <ShoppingBag size={13} className="text-charcoal-400" />
+            {item.quantity} × {item.name}
+          </li>
+        ))}
+        {order.items.length > 3 && <li className="text-xs">+{order.items.length - 3} more</li>}
+      </ul>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <Link to={`/orders/${order.id}`} className="btn-secondary">
+          Track order <ChevronRight size={15} />
+        </Link>
+        {actions}
+      </div>
+    </article>
+  )
+}
