@@ -1,0 +1,78 @@
+package com.foodordering.service;
+
+import com.foodordering.model.Order;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+
+/**
+ * Smart order prioritisation.
+ *
+ * The score (0-100) blends four signals:
+ *   waiting time   up to 40 - an order that has waited longer moves up
+ *   urgency        up to 30 - how little of the promised time is left
+ *   prep time      up to 20 - slow dishes need to start earlier
+ *   complexity     up to 10 - more items means more hands in the kitchen
+ *
+ * Orders are ranked with a PriorityQueue + Comparator. The result is a
+ * suggestion: restaurant staff can override any order's priority manually.
+ */
+@Service
+public class PriorityService {
+
+    /** Highest effective priority first; older orders break ties. */
+    public static final Comparator<Order> QUEUE_ORDER =
+            Comparator.comparingInt(Order::effectivePriority).reversed()
+                      .thenComparing(Order::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+
+    public int calculateScore(Order order) {
+        LocalDateTime createdAt = order.getCreatedAt() == null ? LocalDateTime.now() : order.getCreatedAt();
+        long waitedMinutes = Math.max(0, Duration.between(createdAt, LocalDateTime.now()).toMinutes());
+
+        int waitingScore = (int) Math.min(40, waitedMinutes * 2);
+
+        long minutesLeft = order.getPromisedMinutes() - waitedMinutes;
+        int urgencyScore;
+        if (minutesLeft <= 0)      urgencyScore = 30;   // already late
+        else if (minutesLeft <= 10) urgencyScore = 25;
+        else if (minutesLeft <= 20) urgencyScore = 15;
+        else                        urgencyScore = 5;
+
+        int prepScore = (int) Math.min(20, Math.round(order.totalPrepTime() * 0.6));
+        int complexityScore = Math.min(10, order.totalQuantity() * 2);
+
+        return Math.max(0, Math.min(100, waitingScore + urgencyScore + prepScore + complexityScore));
+    }
+
+    /** Recomputes and stores the score for each order, then returns the ranked queue. */
+    public List<Order> buildQueue(List<Order> orders) {
+        PriorityQueue<Order> queue = new PriorityQueue<>(Math.max(1, orders.size()), QUEUE_ORDER);
+        for (Order order : orders) {
+            order.setPriorityScore(calculateScore(order));
+            queue.offer(order);
+        }
+        List<Order> ranked = new java.util.ArrayList<>(queue.size());
+        while (!queue.isEmpty()) ranked.add(queue.poll());
+        return ranked;
+    }
+
+    /** Score breakdown shown as a tooltip on the restaurant dashboard. */
+    public Map<String, Object> explain(Order order) {
+        LocalDateTime createdAt = order.getCreatedAt() == null ? LocalDateTime.now() : order.getCreatedAt();
+        long waitedMinutes = Math.max(0, Duration.between(createdAt, LocalDateTime.now()).toMinutes());
+
+        Map<String, Object> breakdown = new LinkedHashMap<>();
+        breakdown.put("waitingMinutes", waitedMinutes);
+        breakdown.put("minutesLeftOfPromise", order.getPromisedMinutes() - waitedMinutes);
+        breakdown.put("longestPrepTime", order.totalPrepTime());
+        breakdown.put("itemCount", order.totalQuantity());
+        breakdown.put("score", calculateScore(order));
+        return breakdown;
+    }
+}
