@@ -1,0 +1,68 @@
+import { Check, X } from 'lucide-react'
+import { readable } from './StatusBadge'
+
+const STAGES = ['PLACED', 'CONFIRMED', 'PREPARING', 'READY', 'ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED']
+
+const COPY = {
+  PLACED: 'Order received',
+  CONFIRMED: 'Restaurant accepted it',
+  PREPARING: 'Cooking now',
+  READY: 'Packed and ready',
+  ASSIGNED: 'Delivery agent assigned',
+  OUT_FOR_DELIVERY: 'On the way to you',
+  DELIVERED: 'Handed over',
+}
+
+export default function OrderTimeline({ status }) {
+  if (status === 'CANCELLED') {
+    return (
+      <div className="flex items-center gap-3 rounded-xl bg-red-50 p-4 text-red-800">
+        <span className="grid h-8 w-8 place-items-center rounded-full bg-red-600 text-white">
+          <X size={16} />
+        </span>
+        <div>
+          <p className="font-semibold">Order cancelled</p>
+          <p className="text-sm">Stock has been returned to the restaurant and any prepaid amount refunded.</p>
+        </div>
+      </div>
+    )
+  }
+
+  const currentIndex = STAGES.indexOf(status)
+
+  return (
+    <ol className="space-y-0">
+      {STAGES.map((stage, index) => {
+        const done = index < currentIndex
+        const active = index === currentIndex
+        const last = index === STAGES.length - 1
+        return (
+          <li key={stage} className="flex gap-3">
+            <div className="flex flex-col items-center">
+              <span
+                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 text-xs font-semibold ${
+                  done
+                    ? 'border-emerald-500 bg-emerald-500 text-white'
+                    : active
+                      ? 'border-ember-500 bg-ember-500 text-white'
+                      : 'border-charcoal-200 bg-white text-charcoal-400'
+                }`}
+              >
+                {done ? <Check size={14} /> : index + 1}
+              </span>
+              {!last && (
+                <span className={`w-0.5 flex-1 ${done ? 'bg-emerald-500' : 'bg-charcoal-100'}`} style={{ minHeight: 28 }} />
+              )}
+            </div>
+            <div className={`pb-6 ${last ? 'pb-0' : ''}`}>
+              <p className={`font-semibold ${active ? 'text-ember-600' : done ? 'text-charcoal-800' : 'text-charcoal-400'}`}>
+                {readable(stage)}
+              </p>
+              <p className="text-sm text-charcoal-600">{COPY[stage]}</p>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
