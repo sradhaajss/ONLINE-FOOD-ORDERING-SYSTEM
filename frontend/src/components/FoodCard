@@ -1,0 +1,81 @@
+import { Link } from 'react-router-dom'
+import { Clock, Leaf, Plus, Star } from 'lucide-react'
+import AvailabilityBadge from './AvailabilityBadge'
+
+const FALLBACK = 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600&q=80'
+
+export const rupees = (value = 0) =>
+  `₹${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+
+export default function FoodCard({ food, onAdd, adding = false, showRestaurant = false }) {
+  const soldOut = food.availability === 'OUT_OF_STOCK'
+
+  return (
+    <article className="card group flex flex-col overflow-hidden transition-shadow hover:shadow-lift">
+      <Link to={`/food/${food.id}`} className="relative block aspect-[16/10] overflow-hidden bg-charcoal-100">
+        <img
+          src={food.imageUrl || FALLBACK}
+          alt={food.name}
+          loading="lazy"
+          onError={(event) => {
+            event.currentTarget.src = FALLBACK
+          }}
+          className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
+            soldOut ? 'grayscale' : ''
+          }`}
+        />
+        <div className="absolute left-3 top-3 flex gap-2">
+          <AvailabilityBadge food={food} />
+        </div>
+        {food.veg && (
+          <span className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-md bg-white/95 text-emerald-600">
+            <Leaf size={13} />
+          </span>
+        )}
+      </Link>
+
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <Link to={`/food/${food.id}`} className="font-display text-base font-semibold leading-snug hover:text-ember-600">
+            {food.name}
+          </Link>
+          <span className="shrink-0 font-semibold">{rupees(food.price)}</span>
+        </div>
+
+        {showRestaurant && food.restaurantName && (
+          <Link to={`/restaurants/${food.restaurantId}`} className="text-xs text-charcoal-600 hover:text-ember-600">
+            {food.restaurantName}
+          </Link>
+        )}
+
+        {food.description && (
+          <p className="line-clamp-2 text-sm text-charcoal-600">{food.description}</p>
+        )}
+
+        <div className="mt-auto flex items-center justify-between pt-2">
+          <div className="flex items-center gap-3 text-xs text-charcoal-600">
+            <span className="flex items-center gap-1">
+              <Star size={12} className="fill-amber-400 text-amber-400" /> {food.rating}
+            </span>
+            <span className="flex items-center gap-1">
+              <Clock size={12} /> {food.prepTimeMins} min
+            </span>
+          </div>
+
+          <button
+            onClick={() => onAdd?.(food)}
+            disabled={soldOut || adding}
+            title={soldOut ? 'Out of stock' : 'Add to cart'}
+            className={soldOut ? 'btn-secondary cursor-not-allowed text-charcoal-400' : 'btn-primary'}
+          >
+            {soldOut ? 'Sold out' : (
+              <>
+                <Plus size={15} /> {adding ? 'Adding' : 'Add'}
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
