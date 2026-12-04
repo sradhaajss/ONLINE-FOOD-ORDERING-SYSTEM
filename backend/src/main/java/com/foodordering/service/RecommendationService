@@ -1,0 +1,241 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.FoodDto;
+import com.foodordering.enums.Availability;
+import com.foodordering.model.FoodItem;
+import com.foodordering.model.ItemPairCount;
+import com.foodordering.model.Order;
+import com.foodordering.model.OrderItem;
+import com.foodordering.repository.FoodItemRepository;
+import com.foodordering.repository.ItemPairCountRepository;
+import com.foodordering.repository.OrderRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * Two rule-based recommenders. No machine learning anywhere.
+ *
+ * 1) "Recommended For You" - reads the customer's own order history and scores
+ *    candidate dishes on category overlap, keyword overlap, repeat purchases and
+ *    restaurant familiarity.
+ *
+ * 2) "Customers Also Ordered" - item-pair co-occurrence counts kept in the
+ *    item_pair_counts table and cached in a HashMap for fast lookup.
+ */
+@Service
+public class RecommendationService {
+
+    private static final Set<String> STOP_WORDS = Set.of(
+            "with", "and", "the", "of", "in", "for", "a", "special", "house", "classic", "style");
+
+    private final OrderRepository orderRepository;
+    private final FoodItemRepository foodRepository;
+    private final ItemPairCountRepository pairRepository;
+    private final DtoMapper mapper;
+
+    /** foodId -> (pairedFoodId -> times ordered together). */
+    private final Map<Long, Map<Long, Integer>> pairIndex = new HashMap<>();
+
+    public RecommendationService(OrderRepository orderRepository, FoodItemRepository foodRepository,
+                                 ItemPairCountRepository pairRepository, DtoMapper mapper) {
+        this.orderRepository = orderRepository;
+        this.foodRepository = foodRepository;
+        this.pairRepository = pairRepository;
+        this.mapper = mapper;
+    }
+
+    /* ------------------------- frequently bought together ------------------------- */
+
+    /** Rebuilds the in-memory HashMap index from the database. */
+    @Transactional(readOnly = true)
+    public synchronized void loadPairIndex() {
+        pairIndex.clear();
+        for (ItemPairCount pair : pairRepository.findAll()) {
+            pairIndex.computeIfAbsent(pair.getFoodIdA(), k -> new HashMap<>())
+                     .put(pair.getFoodIdB(), pair.getPairCount());
+        }
+    }
+
+    /** Records every ordered pair in a placed order, both in memory and in MySQL. */
+    @Transactional
+    public synchronized void recordOrder(Order order) {
+        List<Long> foodIds = order.getItems().stream()
+                .map(OrderItem::getFoodItem)
+                .filter(Objects::nonNull)
+                .map(FoodItem::getId)
+                .distinct()
+                .toList();
+
+        for (Long a : foodIds) {
+            for (Long b : foodIds) {
+                if (a.equals(b)) continue;
+                ItemPairCount pair = pairRepository.findByFoodIdAAndFoodIdB(a, b)
+                        .orElseGet(() -> new ItemPairCount(a, b, 0));
+                pair.increment();
+                pairRepository.save(pair);
+                pairIndex.computeIfAbsent(a, k -> new HashMap<>()).merge(b, 1, Integer::sum);
+            }
+        }
+    }
+
+    /**
+     * "Customers Also Ordered" for a single dish. Falls back to popular dishes
+     * from the same restaurant when a dish has no co-occurrence history yet.
+     */
+    @Transactional(readOnly = true)
+    public List<FoodDto> frequentlyBoughtTogether(Long foodId, int limit) {
+        if (pairIndex.isEmpty()) loadPairIndex();
+
+        Map<Long, Integer> partners = pairIndex.getOrDefault(foodId, Map.of());
+        List<FoodDto> result = new ArrayList<>();
+
+        partners.entrySet().stream()
+                .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed())
+                .limit(limit * 2L)
+                .forEach(entry -> foodRepository.findById(entry.getKey())
+                        .filter(f -> f.isActive() && f.getAvailability() != Availability.OUT_OF_STOCK)
+                        .ifPresent(f -> {
+                            FoodDto dto = mapper.toFoodDto(f);
+                            dto.reason = "Ordered with this " + entry.getValue() + " times";
+                            result.add(dto);
+                        }));
+
+        if (result.size() < limit) {
+            foodRepository.findById(foodId).ifPresent(source -> foodRepository
+                    .findByRestaurantIdAndActiveTrue(source.getRestaurant().getId()).stream()
+                    .filter(f -> !f.getId().equals(foodId))
+                    .filter(f -> f.getAvailability() != Availability.OUT_OF_STOCK)
+                    .filter(f -> result.stream().noneMatch(r -> r.id.equals(f.getId())))
+                    .sorted(Comparator.comparingInt(FoodItem::getTimesOrdered).reversed())
+                    .limit(limit - result.size())
+                    .forEach(f -> {
+                        FoodDto dto = mapper.toFoodDto(f);
+                        dto.reason = "Popular at this restaurant";
+                        result.add(dto);
+                    }));
+        }
+
+        return result.stream().limit(limit).toList();
+    }
+
+    /** Combines suggestions for everything currently in the cart. */
+    @Transactional(readOnly = true)
+    public List<FoodDto> forCart(List<Long> foodIds, int limit) {
+        Set<Long> inCart = new HashSet<>(foodIds);
+        Map<Long, FoodDto> merged = new LinkedHashMap<>();
+        for (Long id : foodIds) {
+            for (FoodDto suggestion : frequentlyBoughtTogether(id, limit)) {
+                if (!inCart.contains(suggestion.id)) merged.putIfAbsent(suggestion.id, suggestion);
+            }
+        }
+        return merged.values().stream().limit(limit).toList();
+    }
+
+    /* --------------------------- personalised recommendations --------------------------- */
+
+    /**
+     * Scores every available dish against the customer's order history:
+     *   +40  same category as a previously ordered dish
+     *   +25  shares a keyword with a previously ordered dish (chicken, paneer, ...)
+     *   +15  ordered from this restaurant before
+     *   +10  the dish itself was ordered before (an easy re-order)
+     *   + popularity tie-breaker
+     */
+    @Transactional(readOnly = true)
+    public List<FoodDto> personalised(Long customerId, int limit) {
+        List<Order> history = orderRepository.findByCustomerIdOrderByCreatedAtDesc(customerId);
+
+        if (history.isEmpty()) {
+            return foodRepository.findTop8ByActiveTrueOrderByTimesOrderedDesc().stream()
+                    .filter(f -> f.getAvailability() != Availability.OUT_OF_STOCK)
+                    .limit(limit)
+                    .map(f -> {
+                        FoodDto dto = mapper.toFoodDto(f);
+                        dto.reason = "Popular right now";
+                        return dto;
+                    })
+                    .toList();
+        }
+
+        Set<Long> orderedFoodIds = new HashSet<>();
+        Map<Long, Integer> categoryHits = new HashMap<>();
+        Map<String, Integer> keywordHits = new HashMap<>();
+        Set<Long> restaurantIds = new HashSet<>();
+
+        for (Order order : history) {
+            restaurantIds.add(order.getRestaurant().getId());
+            for (OrderItem item : order.getItems()) {
+                FoodItem food = item.getFoodItem();
+                if (food == null) continue;
+                orderedFoodIds.add(food.getId());
+                if (food.getCategory() != null) {
+                    categoryHits.merge(food.getCategory().getId(), 1, Integer::sum);
+                }
+                for (String word : keywords(food.getName())) {
+                    keywordHits.merge(word, 1, Integer::sum);
+                }
+            }
+        }
+
+        record Scored(FoodItem food, int score, String reason) { }
+        List<Scored> scored = new ArrayList<>();
+
+        for (FoodItem food : foodRepository.findByActiveTrue()) {
+            if (food.getAvailability() == Availability.OUT_OF_STOCK) continue;
+
+            int score = 0;
+            String reason = null;
+
+            if (food.getCategory() != null && categoryHits.containsKey(food.getCategory().getId())) {
+                score += 40 + Math.min(20, categoryHits.get(food.getCategory().getId()) * 5);
+                reason = "You often order " + food.getCategory().getName();
+            }
+
+            String matchedKeyword = keywords(food.getName()).stream()
+                    .filter(keywordHits::containsKey)
+                    .max(Comparator.comparingInt(keywordHits::get))
+                    .orElse(null);
+            if (matchedKeyword != null) {
+                score += 25 + Math.min(15, keywordHits.get(matchedKeyword) * 5);
+                reason = "Because you like " + capitalise(matchedKeyword);
+            }
+
+            if (restaurantIds.contains(food.getRestaurant().getId())) {
+                score += 15;
+                if (reason == null) reason = "From " + food.getRestaurant().getName() + ", one of your regulars";
+            }
+
+            if (orderedFoodIds.contains(food.getId())) {
+                score += 10;
+                reason = "You ordered this before";
+            }
+
+            if (score == 0) continue;
+            score += Math.min(10, food.getTimesOrdered() / 5);
+            scored.add(new Scored(food, score, reason));
+        }
+
+        return scored.stream()
+                .sorted(Comparator.comparingInt(Scored::score).reversed())
+                .limit(limit)
+                .map(s -> {
+                    FoodDto dto = mapper.toFoodDto(s.food());
+                    dto.reason = s.reason();
+                    return dto;
+                })
+                .toList();
+    }
+
+    private List<String> keywords(String name) {
+        return Arrays.stream(name.toLowerCase().split("[^a-z0-9]+"))
+                .filter(w -> w.length() > 3 && !STOP_WORDS.contains(w))
+                .collect(Collectors.toList());
+    }
+
+    private String capitalise(String word) {
+        return word.substring(0, 1).toUpperCase() + word.substring(1);
+    }
+}
