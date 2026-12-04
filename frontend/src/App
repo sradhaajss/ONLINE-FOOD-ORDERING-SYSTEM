@@ -1,0 +1,138 @@
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import Navbar from './components/Navbar'
+import ProtectedRoute from './components/ProtectedRoute'
+
+import Login from './pages/auth/Login'
+import Register from './pages/auth/Register'
+
+import Home from './pages/customer/Home'
+import Restaurants from './pages/customer/Restaurants'
+import RestaurantMenu from './pages/customer/RestaurantMenu'
+import FoodDetails from './pages/customer/FoodDetails'
+import Cart from './pages/customer/Cart'
+import Checkout from './pages/customer/Checkout'
+import MyOrders from './pages/customer/MyOrders'
+import OrderTracking from './pages/customer/OrderTracking'
+import HelpCentre from './pages/customer/HelpCentre'
+import Profile from './pages/customer/Profile'
+
+import RestaurantDashboard from './pages/restaurant/RestaurantDashboard'
+import MenuManagement from './pages/restaurant/MenuManagement'
+import RestaurantOrders from './pages/restaurant/RestaurantOrders'
+import SmartQueue from './pages/restaurant/SmartQueue'
+import StockManagement from './pages/restaurant/StockManagement'
+import RestaurantLayout from './pages/restaurant/RestaurantLayout'
+
+import DeliveryDashboard from './pages/delivery/DeliveryDashboard'
+import AdminDashboard from './pages/admin/AdminDashboard'
+
+/** Shell for every customer-facing page: navbar on top, page below. */
+function CustomerLayout() {
+  return (
+    <div className="min-h-screen">
+      <Navbar />
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+        <Outlet />
+      </main>
+      <footer className="border-t border-charcoal-100 bg-white py-6 text-center text-sm text-charcoal-400">
+        TiffinRoute · An academic project demonstrating smart order management, rule-based recommendations and tracked delivery.
+      </footer>
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+
+      {/* Customer */}
+      <Route element={<CustomerLayout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/restaurants" element={<Restaurants />} />
+        <Route path="/restaurants/:id" element={<RestaurantMenu />} />
+        <Route path="/food/:id" element={<FoodDetails />} />
+        <Route path="/help" element={<HelpCentre />} />
+        <Route
+          path="/cart"
+          element={
+            <ProtectedRoute roles={['CUSTOMER']}>
+              <Cart />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/checkout"
+          element={
+            <ProtectedRoute roles={['CUSTOMER']}>
+              <Checkout />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orders"
+          element={
+            <ProtectedRoute roles={['CUSTOMER']}>
+              <MyOrders />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orders/:id"
+          element={
+            <ProtectedRoute roles={['CUSTOMER', 'ADMIN']}>
+              <OrderTracking />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <Profile />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+
+      {/* Restaurant workspace */}
+      <Route
+        path="/restaurant"
+        element={
+          <ProtectedRoute roles={['RESTAURANT', 'ADMIN']}>
+            <RestaurantLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<RestaurantDashboard />} />
+        <Route path="orders" element={<RestaurantOrders />} />
+        <Route path="queue" element={<SmartQueue />} />
+        <Route path="menu" element={<MenuManagement />} />
+        <Route path="stock" element={<StockManagement />} />
+      </Route>
+
+      {/* Delivery */}
+      <Route
+        path="/delivery"
+        element={
+          <ProtectedRoute roles={['DELIVERY_AGENT', 'ADMIN']}>
+            <DeliveryDashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Admin */}
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute roles={['ADMIN']}>
+            <AdminDashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
