@@ -1,0 +1,94 @@
+import { useEffect, useState } from 'react'
+import { Receipt } from 'lucide-react'
+import { orderApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import OrderCard from '../../components/OrderCard'
+import EmptyState from '../../components/EmptyState'
+import ErrorState from '../../components/ErrorState'
+import LoadingState from '../../components/LoadingState'
+
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: 'Active' },
+  { id: 'delivered', label: 'Delivered' },
+  { id: 'cancelled', label: 'Cancelled' },
+]
+
+export default function MyOrders() {
+  const { user } = useAuth()
+  const [orders, setOrders] = useState([])
+  const [filter, setFilter] = useState('all')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setOrders(await orderApi.forCustomer(user.id))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
+
+  const visible = orders.filter((order) => {
+    if (filter === 'active') return !['DELIVERED', 'CANCELLED'].includes(order.status)
+    if (filter === 'delivered') return order.status === 'DELIVERED'
+    if (filter === 'cancelled') return order.status === 'CANCELLED'
+    return true
+  })
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">My orders</h1>
+        <p className="text-sm text-charcoal-600">Track a live order or look back at what you've ordered before.</p>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {FILTERS.map((option) => (
+          <button
+            key={option.id}
+            onClick={() => setFilter(option.id)}
+            className={`chip shrink-0 border ${
+              filter === option.id ? 'border-ember-300 bg-ember-50 text-ember-700' : 'border-charcoal-200 bg-white'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <LoadingState label="Loading your orders" rows={4} />
+      ) : visible.length ? (
+        <div className="grid gap-4">
+          {visible.map((order) => (
+            <OrderCard key={order.id} order={order} />
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          icon={Receipt}
+          title="Nothing here yet"
+          description={
+            filter === 'all'
+              ? "You haven't placed an order yet. Your first order also switches on personalised recommendations."
+              : 'No orders match this filter.'
+          }
+          actionLabel="Browse restaurants"
+          actionTo="/restaurants"
+        />
+      )}
+    </div>
+  )
+}
