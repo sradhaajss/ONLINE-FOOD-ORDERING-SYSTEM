@@ -1,0 +1,190 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ShoppingCart, Tag, Users, X } from 'lucide-react'
+import { useCart } from '../../context/CartContext'
+import { useToast } from '../../context/ToastContext'
+import { catalogApi, recommendApi } from '../../services/endpoints'
+import CartItem from '../../components/CartItem'
+import EmptyState from '../../components/EmptyState'
+import LoadingState from '../../components/LoadingState'
+import { RecommendationStrip } from '../../components/RecommendationCard'
+import { rupees } from '../../components/FoodCard'
+
+export default function Cart() {
+  const { cart, loading, coupon, setQuantity, removeItem, clear, applyCoupon, clearCoupon, addItem } = useCart()
+  const toast = useToast()
+  const navigate = useNavigate()
+
+  const [code, setCode] = useState(coupon || '')
+  const [coupons, setCoupons] = useState([])
+  const [suggestions, setSuggestions] = useState([])
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    catalogApi.coupons().then(setCoupons).catch(() => setCoupons([]))
+  }, [])
+
+  useEffect(() => {
+    const ids = cart.lines.map((line) => line.food.id)
+    if (!ids.length) return setSuggestions([])
+    recommendApi.forCart(ids, 6).then(setSuggestions).catch(() => setSuggestions([]))
+  }, [cart.lines])
+
+  const guard = async (action) => {
+    setBusy(true)
+    try {
+      await action()
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (loading) return <LoadingState label="Loading your cart" />
+
+  if (!cart.lines.length) {
+    return (
+      <EmptyState
+        icon={ShoppingCart}
+        title="Your cart is empty"
+        description="Browse the restaurants and add something you feel like eating tonight."
+        actionLabel="Browse restaurants"
+        actionTo="/restaurants"
+      />
+    )
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Your cart</h1>
+          <p className="text-sm text-charcoal-600">
+            {cart.itemCount} item{cart.itemCount > 1 ? 's' : ''} from {cart.restaurantName}
+          </p>
+        </div>
+        <button onClick={() => guard(clear)} disabled={busy} className="btn-ghost text-sm text-red-600">
+          Clear cart
+        </button>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="card px-5 py-1">
+          {cart.lines.map((line) => (
+            <CartItem
+              key={line.cartItemId}
+              line={line}
+              busy={busy}
+              onQuantityChange={(quantity) => guard(() => setQuantity(line.cartItemId, quantity))}
+              onRemove={() => guard(() => removeItem(line.cartItemId))}
+            />
+          ))}
+        </div>
+
+        <aside className="space-y-4">
+          <div className="card space-y-3 p-5">
+            <h2 className="font-display text-lg font-semibold">Bill summary</h2>
+
+            <div className="space-y-2 text-sm">
+              <Row label="Item total" value={rupees(cart.subtotal)} />
+              {cart.discount > 0 && (
+                <Row label={`Discount (${cart.couponCode})`} value={`- ${rupees(cart.discount)}`} tone="green" />
+              )}
+              <Row
+                label="Delivery fee"
+                value={cart.deliveryFee === 0 ? 'Free' : rupees(cart.deliveryFee)}
+                tone={cart.deliveryFee === 0 ? 'green' : undefined}
+              />
+              <hr className="border-charcoal-100" />
+              <div className="flex items-center justify-between font-display text-lg font-semibold">
+                <span>To pay</span>
+                <span>{rupees(cart.total)}</span>
+              </div>
+            </div>
+
+            {cart.deliveryFee > 0 && (
+              <p className="rounded-lg bg-charcoal-50 px-3 py-2 text-xs text-charcoal-600">
+                Add {rupees(499 - cart.subtotal)} more to get free delivery.
+              </p>
+            )}
+
+            <button onClick={() => navigate('/checkout')} className="btn-primary w-full">
+              Proceed to checkout
+            </button>
+            <Link to="/restaurants" className="btn-secondary w-full">
+              Add more items
+            </Link>
+          </div>
+
+          <div className="card space-y-3 p-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Tag size={16} className="text-ember-500" /> Coupons
+            </h3>
+
+            {cart.couponCode ? (
+              <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+                <span>{cart.couponMessage}</span>
+                <button onClick={() => guard(clearCoupon)} aria-label="Remove coupon">
+                  <X size={15} />
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  guard(() => applyCoupon(code))
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.toUpperCase())}
+                  placeholder="Enter code"
+                  className="field"
+                />
+                <button type="submit" disabled={busy || !code} className="btn-secondary shrink-0">
+                  Apply
+                </button>
+              </form>
+            )}
+
+            <ul className="space-y-2">
+              {coupons.map((item) => (
+                <li key={item.id}>
+                  <button
+                    onClick={() => {
+                      setCode(item.code)
+                      guard(() => applyCoupon(item.code))
+                    }}
+                    className="w-full rounded-xl border border-dashed border-charcoal-200 px-3 py-2 text-left text-xs hover:border-ember-300 hover:bg-ember-50"
+                  >
+                    <span className="font-semibold">{item.code}</span>
+                    <span className="block text-charcoal-600">{item.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      <RecommendationStrip
+        title="Customers also ordered"
+        subtitle="Based on what other people put in the same order as your items."
+        items={suggestions}
+        onAdd={(food) => guard(() => addItem(food))}
+        icon={Users}
+      />
+    </div>
+  )
+}
+
+function Row({ label, value, tone }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-charcoal-600">{label}</span>
+      <span className={tone === 'green' ? 'font-medium text-emerald-700' : 'font-medium'}>{value}</span>
+    </div>
+  )
+}
