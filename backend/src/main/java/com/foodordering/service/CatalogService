@@ -1,0 +1,190 @@
+package com.foodordering.service;
+
+import com.foodordering.dto.FoodDto;
+import com.foodordering.dto.MiscDtos;
+import com.foodordering.dto.RestaurantDto;
+import com.foodordering.enums.Availability;
+import com.foodordering.exception.InvalidOperationException;
+import com.foodordering.exception.ResourceNotFoundException;
+import com.foodordering.model.Category;
+import com.foodordering.model.FoodItem;
+import com.foodordering.model.Restaurant;
+import com.foodordering.repository.CategoryRepository;
+import com.foodordering.repository.FoodItemRepository;
+import com.foodordering.repository.RestaurantRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Comparator;
+import java.util.List;
+
+/** Restaurants, categories and food items: browsing plus restaurant-side edits. */
+@Service
+public class CatalogService {
+
+    private final RestaurantRepository restaurantRepository;
+    private final FoodItemRepository foodRepository;
+    private final CategoryRepository categoryRepository;
+    private final DtoMapper mapper;
+
+    public CatalogService(RestaurantRepository restaurantRepository, FoodItemRepository foodRepository,
+                          CategoryRepository categoryRepository, DtoMapper mapper) {
+        this.restaurantRepository = restaurantRepository;
+        this.foodRepository = foodRepository;
+        this.categoryRepository = categoryRepository;
+        this.mapper = mapper;
+    }
+
+    @Transactional(readOnly = true)
+    public List<RestaurantDto> listRestaurants(String query) {
+        List<Restaurant> restaurants = (query == null || query.isBlank())
+                ? restaurantRepository.findByActiveTrue()
+                : restaurantRepository.findByNameContainingIgnoreCaseOrCuisineContainingIgnoreCase(query, query)
+                    .stream().filter(Restaurant::isActive).toList();
+
+        return restaurants.stream()
+                .map(r -> mapper.toRestaurantDto(r, foodRepository.findByRestaurantIdAndActiveTrue(r.getId()).size()))
+                .sorted(Comparator.comparingDouble((RestaurantDto d) -> d.rating).reversed())
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public RestaurantDto getRestaurant(Long id) {
+        Restaurant restaurant = findRestaurant(id);
+        return mapper.toRestaurantDto(restaurant, foodRepository.findByRestaurantIdAndActiveTrue(id).size());
+    }
+
+    @Transactional(readOnly = true)
+    public Restaurant findRestaurant(Long id) {
+        return restaurantRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant", id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<FoodDto> menu(Long restaurantId, Long categoryId, String query) {
+        findRestaurant(restaurantId);
+        return foodRepository.findByRestaurantIdAndActiveTrue(restaurantId).stream()
+                .filter(f -> categoryId == null || (f.getCategory() != null && categoryId.equals(f.getCategory().getId())))
+                .filter(f -> query == null || query.isBlank()
+                        || f.getName().toLowerCase().contains(query.toLowerCase()))
+                .map(mapper::toFoodDto)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<FoodDto> allFoods(String query, Long categoryId, Boolean vegOnly) {
+        List<FoodItem> items = (query == null || query.isBlank())
+                ? foodRepository.findByActiveTrue() : foodRepository.search(query);
+        return items.stream()
+                .filter(f -> categoryId == null || (f.getCategory() != null && categoryId.equals(f.getCategory().getId())))
+                .filter(f -> vegOnly == null || !vegOnly || f.isVeg())
+                .map(mapper::toFoodDto)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<FoodDto> popular() {
+        return foodRepository.findTop8ByActiveTrueOrderByTimesOrderedDesc().stream()
+                .map(mapper::toFoodDto).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public FoodDto getFood(Long id) {
+        return mapper.toFoodDto(findFood(id));
+    }
+
+    @Transactional(readOnly = true)
+    public FoodItem findFood(Long id) {
+        return foodRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Food item", id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Category> categories() {
+        return categoryRepository.findAll();
+    }
+
+    /* ----------------------- restaurant-side menu management ----------------------- */
+
+    @Transactional
+    public FoodDto createFood(Long restaurantId, MiscDtos.FoodRequest request) {
+        Restaurant restaurant = findRestaurant(restaurantId);
+        validate(request, true);
+
+        FoodItem food = new FoodItem();
+        food.setRestaurant(restaurant);
+        apply(food, request);
+        return mapper.toFoodDto(foodRepository.save(food));
+    }
+
+    @Transactional
+    public FoodDto updateFood(Long foodId, MiscDtos.FoodRequest request) {
+        FoodItem food = findFood(foodId);
+        validate(request, false);
+        apply(food, request);
+        return mapper.toFoodDto(foodRepository.save(food));
+    }
+
+    @Transactional
+    public FoodDto updateStock(Long foodId, MiscDtos.StockRequest request) {
+        FoodItem food = findFood(foodId);
+        if (request.stockCount != null) {
+            if (request.stockCount < 0) throw new InvalidOperationException("Stock can't be negative.");
+            food.setStockCount(request.stockCount);
+        }
+        if (request.lowStockThreshold != null) {
+            if (request.lowStockThreshold < 0) throw new InvalidOperationException("The low-stock threshold can't be negative.");
+            food.setLowStockThreshold(request.lowStockThreshold);
+        }
+        food.refreshAvailability();
+        return mapper.toFoodDto(foodRepository.save(food));
+    }
+
+    @Transactional
+    public void deactivateFood(Long foodId) {
+        FoodItem food = findFood(foodId);
+        food.setActive(false);
+        foodRepository.save(food);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FoodDto> lowStock(Long restaurantId) {
+        return foodRepository.findStockAlerts(restaurantId, Availability.AVAILABLE).stream()
+                .filter(FoodItem::isActive)
+                .map(mapper::toFoodDto)
+                .toList();
+    }
+
+    private void apply(FoodItem food, MiscDtos.FoodRequest request) {
+        if (request.name != null) food.setName(request.name);
+        if (request.description != null) food.setDescription(request.description);
+        if (request.price != null) food.setPrice(request.price);
+        if (request.imageUrl != null) food.setImageUrl(request.imageUrl);
+        if (request.stockCount != null) food.setStockCount(request.stockCount);
+        if (request.lowStockThreshold != null) food.setLowStockThreshold(request.lowStockThreshold);
+        if (request.prepTimeMins != null) food.setPrepTimeMins(request.prepTimeMins);
+        if (request.veg != null) food.setVeg(request.veg);
+        if (request.active != null) food.setActive(request.active);
+        if (request.categoryId != null) {
+            Category category = categoryRepository.findById(request.categoryId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Category", request.categoryId));
+            food.setCategory(category);
+        }
+        food.refreshAvailability();
+    }
+
+    private void validate(MiscDtos.FoodRequest request, boolean creating) {
+        if (creating && (request.name == null || request.name.isBlank())) {
+            throw new InvalidOperationException("Give the dish a name.");
+        }
+        if (creating && request.price == null) {
+            throw new InvalidOperationException("Set a price for the dish.");
+        }
+        if (request.price != null && request.price <= 0) {
+            throw new InvalidOperationException("Price must be more than zero.");
+        }
+        if (request.stockCount != null && request.stockCount < 0) {
+            throw new InvalidOperationException("Stock can't be negative.");
+        }
+    }
+}
