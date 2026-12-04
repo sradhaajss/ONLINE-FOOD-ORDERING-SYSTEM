@@ -1,0 +1,81 @@
+import { NavLink, useNavigate } from 'react-router-dom'
+import { ChefHat, LogOut } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+
+/** Shared shell for the restaurant, delivery and admin workspaces. */
+export default function Sidebar({ title, links }) {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  return (
+    <aside className="flex w-full shrink-0 flex-col border-b border-charcoal-100 bg-white lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
+      <div className="flex items-center gap-2 px-5 py-5">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-ember-500 text-white">
+          <ChefHat size={18} />
+        </span>
+        <div>
+          <p className="font-display font-bold leading-tight">TiffinRoute</p>
+          <p className="text-xs text-charcoal-600">{title}</p>
+        </div>
+      </div>
+
+      <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
+        {links.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.end}
+            className={({ isActive }) =>
+              `flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                isActive ? 'bg-ember-50 text-ember-700' : 'text-charcoal-600 hover:bg-charcoal-100'
+              }`
+            }
+          >
+            <link.icon size={17} />
+            {link.label}
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="mt-auto hidden border-t border-charcoal-100 p-4 lg:block">
+        <p className="text-sm font-semibold">{user?.name}</p>
+        <p className="mb-3 text-xs text-charcoal-600">{user?.email}</p>
+        <button
+          onClick={() => {
+            logout()
+            navigate('/login')
+          }}
+          className="btn-secondary w-full text-red-600"
+        >
+          <LogOut size={15} /> Sign out
+        </button>
+      </div>
+    </aside>
+  )
+}
+
+export function StatTile({ icon: Icon, label, value, tone = 'default', hint }) {
+  const tones = {
+    default: 'bg-charcoal-100 text-charcoal-700',
+    ember: 'bg-ember-50 text-ember-600',
+    green: 'bg-emerald-50 text-emerald-700',
+    amber: 'bg-amber-50 text-amber-700',
+    red: 'bg-red-50 text-red-600',
+  }
+  return (
+    <div className="card p-4">
+      <div className="flex items-center gap-3">
+        {Icon && (
+          <span className={`grid h-10 w-10 place-items-center rounded-xl ${tones[tone]}`}>
+            <Icon size={18} />
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-xs text-charcoal-600">{label}</p>
+          <p className="font-display text-xl font-semibold">{value}</p>
+        </div>
+      </div>
+      {hint && <p className="mt-2 text-xs text-charcoal-400">{hint}</p>}
+    </div>
+  )
+}
