@@ -1,0 +1,161 @@
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ChefHat, Loader2 } from 'lucide-react'
+import { useAuth, homeForRole } from '../../context/AuthContext'
+
+const ROLES = [
+  { value: 'CUSTOMER', label: 'Order food' },
+  { value: 'RESTAURANT', label: 'List my restaurant' },
+  { value: 'DELIVERY_AGENT', label: 'Deliver orders' },
+]
+
+export default function Register() {
+  const { register } = useAuth()
+  const navigate = useNavigate()
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    phone: '',
+    address: '',
+    role: 'CUSTOMER',
+    restaurantName: '',
+    cuisine: '',
+    vehicle: 'Bike',
+  })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const update = (key) => (event) => setForm({ ...form, [key]: event.target.value })
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      const session = await register(form)
+      navigate(homeForRole(session.user.role), { replace: true })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-shell p-6">
+      <div className="w-full max-w-lg">
+        <Link to="/" className="mb-6 flex items-center gap-2 font-display text-xl font-bold">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-ember-500 text-white">
+            <ChefHat size={20} />
+          </span>
+          TiffinRoute
+        </Link>
+
+        <div className="card p-6 sm:p-8">
+          <h1 className="text-2xl font-bold">Create your account</h1>
+          <p className="mt-1 text-sm text-charcoal-600">Pick what you'll use TiffinRoute for.</p>
+
+          <form onSubmit={submit} className="mt-6 space-y-4">
+            <div className="grid gap-2 sm:grid-cols-3">
+              {ROLES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setForm({ ...form, role: option.value })}
+                  className={`rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
+                    form.role === option.value
+                      ? 'border-ember-400 bg-ember-50 text-ember-700'
+                      : 'border-charcoal-200 hover:border-charcoal-400'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="name">Full name</label>
+                <input id="name" required value={form.name} onChange={update('name')} className="field" />
+              </div>
+              <div>
+                <label className="label" htmlFor="phone">Phone</label>
+                <input id="phone" value={form.phone} onChange={update('phone')} className="field" placeholder="98400 12345" />
+              </div>
+            </div>
+
+            <div>
+              <label className="label" htmlFor="email">Email</label>
+              <input id="email" type="email" required value={form.email} onChange={update('email')} className="field" />
+            </div>
+
+            <div>
+              <label className="label" htmlFor="password">Password</label>
+              <input
+                id="password"
+                type="password"
+                required
+                minLength={6}
+                value={form.password}
+                onChange={update('password')}
+                className="field"
+                placeholder="At least 6 characters"
+              />
+            </div>
+
+            <div>
+              <label className="label" htmlFor="address">
+                {form.role === 'RESTAURANT' ? 'Restaurant address' : 'Delivery address'}
+              </label>
+              <input id="address" value={form.address} onChange={update('address')} className="field" />
+            </div>
+
+            {form.role === 'RESTAURANT' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="label" htmlFor="restaurantName">Restaurant name</label>
+                  <input id="restaurantName" value={form.restaurantName} onChange={update('restaurantName')} className="field" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="cuisine">Cuisine</label>
+                  <input id="cuisine" value={form.cuisine} onChange={update('cuisine')} className="field" placeholder="Biryani, Chettinad" />
+                </div>
+              </div>
+            )}
+
+            {form.role === 'DELIVERY_AGENT' && (
+              <div>
+                <label className="label" htmlFor="vehicle">Vehicle</label>
+                <select id="vehicle" value={form.vehicle} onChange={update('vehicle')} className="field">
+                  <option>Bike</option>
+                  <option>Scooter</option>
+                  <option>EV Scooter</option>
+                  <option>Bicycle</option>
+                </select>
+              </div>
+            )}
+
+            {error && (
+              <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+
+            <button type="submit" disabled={busy} className="btn-primary w-full">
+              {busy && <Loader2 size={16} className="animate-spin" />}
+              {busy ? 'Creating account' : 'Create account'}
+            </button>
+          </form>
+
+          <p className="mt-4 text-sm text-charcoal-600">
+            Already registered?{' '}
+            <Link to="/login" className="font-semibold text-ember-600 hover:underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
