@@ -1,0 +1,186 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, Flame, Sparkles, Store, Utensils } from 'lucide-react'
+import { catalogApi, recommendApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import { useCart } from '../../context/CartContext'
+import { useToast } from '../../context/ToastContext'
+import RestaurantCard from '../../components/RestaurantCard'
+import FoodCard from '../../components/FoodCard'
+import { RecommendationStrip } from '../../components/RecommendationCard'
+import { CardGridSkeleton } from '../../components/LoadingState'
+import ErrorState from '../../components/ErrorState'
+
+export default function Home() {
+  const { user, role } = useAuth()
+  const { addItem } = useCart()
+  const toast = useToast()
+
+  const [restaurants, setRestaurants] = useState([])
+  const [categories, setCategories] = useState([])
+  const [popular, setPopular] = useState([])
+  const [forYou, setForYou] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [restaurantList, categoryList, popularList] = await Promise.all([
+        catalogApi.restaurants(),
+        catalogApi.categories(),
+        catalogApi.popular(),
+      ])
+      setRestaurants(restaurantList)
+      setCategories(categoryList)
+      setPopular(popularList)
+
+      if (user && role === 'CUSTOMER') {
+        setForYou(await recommendApi.forYou(user.id, 8))
+      }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
+
+  const add = async (food) => {
+    try {
+      await addItem(food)
+    } catch (err) {
+      toast.error(err)
+    }
+  }
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+
+  return (
+    <div className="space-y-10">
+      <section className="overflow-hidden rounded-3xl bg-charcoal-900 text-white">
+        <div className="grid items-center gap-6 md:grid-cols-2">
+          <div className="p-8 sm:p-12">
+            <span className="chip bg-white/10 text-white">Delivering across Tiruchirappalli</span>
+            <h1 className="mt-4 font-display text-4xl font-bold leading-[1.1] text-white sm:text-5xl">
+              {user ? `Good to see you, ${user.name.split(' ')[0]}.` : 'Dinner sorted in three taps.'}
+            </h1>
+            <p className="mt-4 max-w-md text-white/75">
+              Menus show live stock, so what you see is what the kitchen actually has. Orders are queued by how urgent
+              they are, and an agent is assigned the moment your food is packed.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/restaurants" className="btn-primary">
+                Browse restaurants <ArrowRight size={16} />
+              </Link>
+              {!user && (
+                <Link to="/login" className="btn border border-white/30 text-white hover:bg-white/10">
+                  Sign in
+                </Link>
+              )}
+            </div>
+          </div>
+          <div className="relative hidden h-full min-h-[300px] md:block">
+            <img
+              src="https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?w=1000&q=80"
+              alt="Chicken dum biryani served in a copper handi"
+              className="h-full w-full object-cover"
+              onError={(event) => {
+                event.currentTarget.style.display = 'none'
+              }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {categories.length > 0 && (
+        <section>
+          <h2 className="mb-3 font-display text-xl font-semibold">What are you in the mood for?</h2>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {categories.map((category) => (
+              <Link
+                key={category.id}
+                to={`/restaurants?categoryId=${category.id}`}
+                className="card flex w-28 shrink-0 flex-col items-center gap-1.5 px-3 py-4 text-center hover:shadow-lift"
+              >
+                <span className="text-2xl">{category.icon}</span>
+                <span className="text-xs font-semibold">{category.name}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {role === 'CUSTOMER' && (
+        <RecommendationStrip
+          title="Recommended for you"
+          subtitle="Built from the categories and dishes in your own order history."
+          items={forYou}
+          onAdd={add}
+          icon={Sparkles}
+        />
+      )}
+
+      <section>
+        <div className="mb-4 flex items-end justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-xl font-semibold">
+              <Store size={18} className="text-ember-500" /> Restaurants near you
+            </h2>
+            <p className="text-sm text-charcoal-600">Sorted by rating.</p>
+          </div>
+          <Link to="/restaurants" className="text-sm font-semibold text-ember-600 hover:underline">
+            See all
+          </Link>
+        </div>
+
+        {loading ? (
+          <CardGridSkeleton count={3} />
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {restaurants.slice(0, 6).map((restaurant) => (
+              <RestaurantCard key={restaurant.id} restaurant={restaurant} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="mb-4 flex items-center gap-2 font-display text-xl font-semibold">
+          <Flame size={18} className="text-ember-500" /> Ordered most this week
+        </h2>
+        {loading ? (
+          <CardGridSkeleton count={4} />
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {popular.slice(0, 8).map((food) => (
+              <FoodCard key={food.id} food={food} onAdd={add} showRestaurant />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card flex flex-col items-start gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ember-50 text-ember-600">
+            <Utensils size={18} />
+          </span>
+          <div>
+            <h3 className="font-semibold">Something not right with an order?</h3>
+            <p className="text-sm text-charcoal-600">
+              The Help Centre explains cancellation windows, refunds and why a dish might be unavailable.
+            </p>
+          </div>
+        </div>
+        <Link to="/help" className="btn-secondary shrink-0">
+          Open Help Centre
+        </Link>
+      </section>
+    </div>
+  )
+}
