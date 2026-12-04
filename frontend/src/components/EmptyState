@@ -1,0 +1,26 @@
+import { Link } from 'react-router-dom'
+
+/** An empty screen is an invitation to act, so it always offers the next step. */
+export default function EmptyState({ icon: Icon, title, description, actionLabel, actionTo, onAction }) {
+  return (
+    <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+      {Icon && (
+        <span className="grid h-12 w-12 place-items-center rounded-full bg-ember-50 text-ember-500">
+          <Icon size={22} />
+        </span>
+      )}
+      <h3 className="text-lg font-semibold">{title}</h3>
+      {description && <p className="max-w-sm text-sm text-charcoal-600">{description}</p>}
+      {actionLabel && actionTo && (
+        <Link to={actionTo} className="btn-primary mt-2">
+          {actionLabel}
+        </Link>
+      )}
+      {actionLabel && onAction && !actionTo && (
+        <button onClick={onAction} className="btn-primary mt-2">
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  )
+}
