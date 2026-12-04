@@ -1,0 +1,174 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft, Clock, Leaf, Minus, Plus, Star, Users } from 'lucide-react'
+import { catalogApi, recommendApi } from '../../services/endpoints'
+import { useCart } from '../../context/CartContext'
+import { useToast } from '../../context/ToastContext'
+import { rupees } from '../../components/FoodCard'
+import AvailabilityBadge from '../../components/AvailabilityBadge'
+import { RecommendationStrip } from '../../components/RecommendationCard'
+import ErrorState from '../../components/ErrorState'
+import { Skeleton } from '../../components/LoadingState'
+
+const FALLBACK = 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=900&q=80'
+
+export default function FoodDetails() {
+  const { id } = useParams()
+  const { addItem } = useCart()
+  const toast = useToast()
+
+  const [food, setFood] = useState(null)
+  const [alsoOrdered, setAlsoOrdered] = useState([])
+  const [quantity, setQuantity] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [foodData, pairs] = await Promise.all([
+        catalogApi.food(id),
+        recommendApi.alsoOrdered(id, 6),
+      ])
+      setFood(foodData)
+      setAlsoOrdered(pairs)
+      setQuantity(1)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  const add = async (item, count = 1) => {
+    setBusy(true)
+    try {
+      await addItem(item, count)
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+  if (loading || !food) return <Skeleton className="h-96 w-full" />
+
+  const soldOut = food.availability === 'OUT_OF_STOCK'
+
+  return (
+    <div className="space-y-10">
+      <Link to={`/restaurants/${food.restaurantId}`} className="btn-ghost -ml-2 w-fit px-2">
+        <ArrowLeft size={16} /> Back to {food.restaurantName}
+      </Link>
+
+      <div className="grid gap-8 lg:grid-cols-2">
+        <div className="overflow-hidden rounded-3xl bg-charcoal-100">
+          <img
+            src={food.imageUrl || FALLBACK}
+            alt={food.name}
+            className={`aspect-[4/3] w-full object-cover ${soldOut ? 'grayscale' : ''}`}
+            onError={(event) => {
+              event.currentTarget.src = FALLBACK
+            }}
+          />
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <AvailabilityBadge food={food} showAvailable />
+            {food.veg && (
+              <span className="chip bg-emerald-50 text-emerald-700">
+                <Leaf size={13} /> Vegetarian
+              </span>
+            )}
+            {food.categoryName && <span className="chip bg-charcoal-100 text-charcoal-700">{food.categoryName}</span>}
+          </div>
+
+          <div>
+            <h1 className="font-display text-3xl font-bold">{food.name}</h1>
+            <Link to={`/restaurants/${food.restaurantId}`} className="text-sm text-charcoal-600 hover:text-ember-600">
+              {food.restaurantName}
+            </Link>
+          </div>
+
+          <p className="text-charcoal-600">{food.description}</p>
+
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-charcoal-600">
+            <span className="flex items-center gap-1.5">
+              <Star size={14} className="fill-amber-400 text-amber-400" /> {food.rating} rating
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Clock size={14} /> {food.prepTimeMins} min to cook
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Users size={14} /> ordered {food.timesOrdered} times
+            </span>
+          </div>
+
+          <p className="font-display text-3xl font-bold">{rupees(food.price)}</p>
+
+          <div className="card p-4">
+            {soldOut ? (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-red-700">This dish is sold out.</p>
+                <p className="text-sm text-charcoal-600">
+                  Its stock count has reached zero, so it can't be added to a cart. The restaurant restocks through the
+                  day.
+                </p>
+                <Link to="/help?category=food-availability" className="btn-secondary w-fit">
+                  Why does this happen?
+                </Link>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="inline-flex items-center rounded-xl border border-charcoal-200">
+                  <button
+                    onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+                    className="px-3 py-2.5 text-charcoal-600 hover:text-ember-600"
+                    aria-label="Reduce quantity"
+                  >
+                    <Minus size={15} />
+                  </button>
+                  <span className="min-w-10 text-center font-semibold">{quantity}</span>
+                  <button
+                    onClick={() => setQuantity((value) => Math.min(food.stockCount, value + 1))}
+                    disabled={quantity >= food.stockCount}
+                    className="px-3 py-2.5 text-charcoal-600 hover:text-ember-600 disabled:opacity-40"
+                    aria-label="Increase quantity"
+                  >
+                    <Plus size={15} />
+                  </button>
+                </div>
+
+                <button onClick={() => add(food, quantity)} disabled={busy} className="btn-primary flex-1">
+                  Add {quantity} to cart · {rupees(food.price * quantity)}
+                </button>
+              </div>
+            )}
+            {food.availability === 'LOW_STOCK' && (
+              <p className="mt-3 text-xs text-amber-700">
+                Only {food.stockCount} portions left, so the quantity is capped at what the kitchen still has.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <RecommendationStrip
+        title="Customers also ordered"
+        subtitle="Dishes that appear in the same order as this one, counted across every past order."
+        items={alsoOrdered}
+        onAdd={(item) => add(item, 1)}
+        icon={Users}
+      />
+    </div>
+  )
+}
