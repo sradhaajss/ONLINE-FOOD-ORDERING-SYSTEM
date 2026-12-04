@@ -1,0 +1,97 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { authApi } from '../services/endpoints'
+import { clearToken, getToken, setToken } from '../services/api'
+
+const AuthContext = createContext(null)
+
+const SESSION_KEY = 'tr.session'
+
+export function AuthProvider({ children }) {
+  const [session, setSession] = useState(() => {
+    const saved = localStorage.getItem(SESSION_KEY)
+    return saved ? JSON.parse(saved) : null
+  })
+  const [loading, setLoading] = useState(Boolean(getToken()))
+
+  const persist = useCallback((data) => {
+    if (data?.token) setToken(data.token)
+    const next = {
+      user: data.user,
+      restaurantId: data.restaurantId ?? null,
+      agentId: data.agentId ?? null,
+    }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(next))
+    setSession(next)
+    return next
+  }, [])
+
+  // Revalidate the stored token once on boot; an expired token logs the user out.
+  useEffect(() => {
+    if (!getToken()) {
+      setLoading(false)
+      return
+    }
+    authApi
+      .me()
+      .then((data) => persist({ ...data, token: getToken() }))
+      .catch(() => {
+        clearToken()
+        localStorage.removeItem(SESSION_KEY)
+        setSession(null)
+      })
+      .finally(() => setLoading(false))
+  }, [persist])
+
+  const login = useCallback(
+    async (email, password) => persist(await authApi.login({ email, password })),
+    [persist],
+  )
+
+  const register = useCallback(async (payload) => persist(await authApi.register(payload)), [persist])
+
+  const logout = useCallback(() => {
+    clearToken()
+    localStorage.removeItem(SESSION_KEY)
+    setSession(null)
+  }, [])
+
+  const updateUser = useCallback((user) => {
+    setSession((prev) => {
+      const next = { ...prev, user }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(next))
+      return next
+    })
+  }, [])
+
+  const value = useMemo(
+    () => ({
+      user: session?.user ?? null,
+      restaurantId: session?.restaurantId ?? null,
+      agentId: session?.agentId ?? null,
+      role: session?.user?.role ?? null,
+      loading,
+      login,
+      register,
+      logout,
+      updateUser,
+    }),
+    [session, loading, login, register, logout, updateUser],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export const useAuth = () => {
+  const context = useContext(AuthContext)
+  if (!context) throw new Error('useAuth must be used inside AuthProvider')
+  return context
+}
+
+/** Landing route for each role, used after login and by ProtectedRoute. */
+export const homeForRole = (role) =>
+  ({
+    CUSTOMER: '/',
+    RESTAURANT: '/restaurant',
+    DELIVERY_AGENT: '/delivery',
+    ADMIN: '/admin',
+  })[role] ?? '/'
