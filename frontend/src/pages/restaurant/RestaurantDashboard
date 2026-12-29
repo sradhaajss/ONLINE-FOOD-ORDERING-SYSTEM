@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, ChefHat, IndianRupee, Package, ShoppingBag, TrendingUp } from 'lucide-react'
+import { restaurantApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import { StatTile } from '../../components/Sidebar'
+import StatusBadge from '../../components/StatusBadge'
+import ErrorState from '../../components/ErrorState'
+import LoadingState from '../../components/LoadingState'
+import { rupees } from '../../components/FoodCard'
+
+export default function RestaurantDashboard() {
+  const { restaurantId } = useAuth()
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setData(await restaurantApi.dashboard(restaurantId))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (restaurantId) load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurantId])
+
+  if (!restaurantId) {
+    return <ErrorState message="This account isn't linked to a restaurant. Sign in with a restaurant account." />
+  }
+  if (error) return <ErrorState message={error} onRetry={load} />
+  if (loading || !data) return <LoadingState label="Loading dashboard" rows={5} />
+
+  const { stats, popularItems, lowStockItems, recentOrders } = data
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <p className="text-sm text-charcoal-600">Today's kitchen at a glance.</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile icon={ShoppingBag} label="Orders today" value={stats.todayOrders} tone="ember" />
+        <StatTile icon={ChefHat} label="Needs action now" value={stats.pendingOrders + stats.confirmedOrders + stats.preparingOrders} tone="amber" hint="Placed, confirmed and preparing" />
+        <StatTile icon={IndianRupee} label="Revenue today" value={rupees(stats.todayRevenue)} tone="green" />
+        <StatTile icon={TrendingUp} label="Average order" value={rupees(stats.averageOrderValue)} hint={`${stats.completedOrders} delivered overall`} />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile label="Ready for pickup" value={stats.readyOrders} />
+        <StatTile label="Out for delivery" value={stats.outForDelivery} />
+        <StatTile label="Cancelled" value={stats.cancelledOrders} tone="red" />
+        <StatTile icon={Package} label="Out of stock" value={stats.outOfStockCount} tone="red" hint={`${stats.menuSize} dishes on the menu`} />
+      </div>
+
+      {lowStockItems.length > 0 && (
+        <section className="card border-l-4 border-l-amber-400 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+              <AlertTriangle size={18} className="text-amber-500" /> Stock needs attention
+            </h2>
+            <Link to="/restaurant/stock" className="btn-secondary">Manage stock</Link>
+          </div>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+            {lowStockItems.slice(0, 6).map((item) => (
+              <li key={item.id} className="flex items-center justify-between rounded-xl bg-charcoal-50 px-3 py-2 text-sm">
+                <span>{item.name}</span>
+                <span className={item.availability === 'OUT_OF_STOCK' ? 'font-semibold text-red-600' : 'font-semibold text-amber-700'}>
+                  {item.availability === 'OUT_OF_STOCK' ? 'Sold out' : `${item.stockCount} left`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="card p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-display text-lg font-semibold">Recent orders</h2>
+            <Link to="/restaurant/orders" className="text-sm font-semibold text-ember-600 hover:underline">
+              See all
+            </Link>
+          </div>
+          <ul className="divide-y divide-charcoal-100">
+            {recentOrders.map((order) => (
+              <li key={order.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">#{order.id} · {order.customerName}</p>
+                  <p className="truncate text-xs text-charcoal-600">
+                    {order.items.length} items · {order.createdAt}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="text-sm font-semibold">{rupees(order.total)}</span>
+                  <StatusBadge status={order.status} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="card p-5">
+          <h2 className="mb-3 font-display text-lg font-semibold">Most ordered dishes</h2>
+          <ul className="space-y-3">
+            {popularItems.map((item, index) => (
+              <li key={item.id} className="flex items-center gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ember-50 text-sm font-bold text-ember-600">
+                  {index + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{item.name}</p>
+                  <p className="text-xs text-charcoal-600">{item.timesOrdered} ordered · {rupees(item.price)}</p>
+                </div>
+                <span className="shrink-0 text-xs text-charcoal-600">{item.stockCount} in stock</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  )
+}
