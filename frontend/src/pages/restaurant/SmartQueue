@@ -1,0 +1,268 @@
+import { useEffect, useState } from 'react'
+import { Flame, Info, ListOrdered, RefreshCw, RotateCcw } from 'lucide-react'
+import { orderApi, restaurantApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import StatusBadge, { readable } from '../../components/StatusBadge'
+import PriorityBadge from '../../components/PriorityBadge'
+import Modal from '../../components/Modal'
+import EmptyState from '../../components/EmptyState'
+import ErrorState from '../../components/ErrorState'
+import LoadingState from '../../components/LoadingState'
+
+const NEXT_STEP = {
+  PLACED: { status: 'CONFIRMED', label: 'Accept' },
+  CONFIRMED: { status: 'PREPARING', label: 'Start cooking' },
+  PREPARING: { status: 'READY', label: 'Mark ready' },
+}
+
+const BAND_STYLES = {
+  HIGH: 'border-l-red-500',
+  MEDIUM: 'border-l-amber-400',
+  LOW: 'border-l-charcoal-200',
+}
+
+export default function SmartQueue() {
+  const { restaurantId } = useAuth()
+  const toast = useToast()
+
+  const [queue, setQueue] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [manualValue, setManualValue] = useState(50)
+  const [breakdown, setBreakdown] = useState(null)
+
+  const load = async () => {
+    setError('')
+    try {
+      setQueue(await restaurantApi.queue(restaurantId))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!restaurantId) return undefined
+    load()
+    // Scores depend on waiting time, so the ranking is recomputed periodically.
+    const timer = setInterval(load, 30000)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurantId])
+
+  const advance = async (order) => {
+    const step = NEXT_STEP[order.status]
+    if (!step) return
+    setBusyId(order.id)
+    try {
+      await orderApi.setStatus(order.id, step.status)
+      toast.success(`Order #${order.id} is now ${readable(step.status)}.`)
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusyId(null)
+      load()
+    }
+  }
+
+  const saveOverride = async () => {
+    setBusyId(editing.id)
+    try {
+      await restaurantApi.overridePriority(editing.id, Number(manualValue))
+      toast.success(`Order #${editing.id} now sits at priority ${manualValue}.`)
+      setEditing(null)
+      load()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const clearOverride = async (order) => {
+    setBusyId(order.id)
+    try {
+      await restaurantApi.overridePriority(order.id, null)
+      toast.success(`Order #${order.id} is back on the suggested score.`)
+      load()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const explain = async (order) => {
+    try {
+      setBreakdown({ order, data: await orderApi.priority(order.id) })
+    } catch (err) {
+      toast.error(err)
+    }
+  }
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold">
+            <ListOrdered size={22} className="text-ember-500" /> Smart Order Queue
+          </h1>
+          <p className="text-sm text-charcoal-600">
+            A suggested cooking order, not a command. Staff can override any position.
+          </p>
+        </div>
+        <button onClick={load} className="btn-secondary">
+          <RefreshCw size={15} /> Recompute
+        </button>
+      </div>
+
+      <section className="card border-l-4 border-l-ember-500 p-4 text-sm text-charcoal-600">
+        <p className="flex items-start gap-2">
+          <Info size={16} className="mt-0.5 shrink-0 text-ember-500" />
+          <span>
+            Each order is scored out of 100 from four signals: how long it has waited (up to 40), how little of the
+            promised time is left (up to 30), the longest preparation time in the order (up to 20) and the number of
+            items (up to 10). Orders are then ranked with a priority queue.
+          </span>
+        </p>
+      </section>
+
+      {loading ? (
+        <LoadingState label="Building the queue" rows={4} />
+      ) : queue.length ? (
+        <div className="grid gap-4">
+          {queue.map((order, index) => (
+            <article key={order.id} className={`card border-l-4 p-5 ${BAND_STYLES[order.priorityLevel]}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-charcoal-900 font-display text-lg font-bold text-white">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-lg font-semibold">Order #{order.id}</h2>
+                      <StatusBadge status={order.status} />
+                      <PriorityBadge order={order} />
+                    </div>
+                    <p className="mt-0.5 text-sm text-charcoal-600">
+                      {order.customerName} · waiting {order.waitingMinutes} min of {order.promisedMinutes} promised
+                    </p>
+                    <ul className="mt-2 text-sm text-charcoal-600">
+                      {order.items.map((item, itemIndex) => (
+                        <li key={itemIndex}>
+                          {item.quantity} × {item.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {order.priorityLevel === 'HIGH' && (
+                  <span className="chip bg-red-50 text-red-700">
+                    <Flame size={13} /> Cook next
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => explain(order)} className="btn-ghost px-2 py-1 text-xs">
+                    Why this position?
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditing(order)
+                      setManualValue(order.manualPriority ?? order.priorityScore)
+                    }}
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    Override priority
+                  </button>
+                  {order.manualPriority !== null && order.manualPriority !== undefined && (
+                    <button
+                      onClick={() => clearOverride(order)}
+                      disabled={busyId === order.id}
+                      className="btn-ghost px-2 py-1 text-xs"
+                    >
+                      <RotateCcw size={13} /> Use suggested score
+                    </button>
+                  )}
+                </div>
+
+                {NEXT_STEP[order.status] && (
+                  <button onClick={() => advance(order)} disabled={busyId === order.id} className="btn-primary">
+                    {busyId === order.id ? 'Updating' : NEXT_STEP[order.status].label}
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          icon={ListOrdered}
+          title="The kitchen is clear"
+          description="No orders are waiting to be confirmed, cooked or packed right now."
+        />
+      )}
+
+      <Modal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={editing ? `Override priority for order #${editing.id}` : ''}
+        description="Set where this order should sit. A manual value replaces the computed score until you clear it."
+        footer={
+          <>
+            <button onClick={() => setEditing(null)} className="btn-secondary">
+              Cancel
+            </button>
+            <button onClick={saveOverride} disabled={busyId === editing?.id} className="btn-primary">
+              Save priority
+            </button>
+          </>
+        }
+      >
+        <label className="label" htmlFor="priority">Priority: {manualValue}</label>
+        <input
+          id="priority"
+          type="range"
+          min={0}
+          max={100}
+          value={manualValue}
+          onChange={(event) => setManualValue(event.target.value)}
+          className="w-full accent-ember-500"
+        />
+        <div className="mt-1 flex justify-between text-xs text-charcoal-400">
+          <span>0 · low</span>
+          <span>50 · medium</span>
+          <span>100 · high</span>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(breakdown)}
+        onClose={() => setBreakdown(null)}
+        title={breakdown ? `Score breakdown for order #${breakdown.order.id}` : ''}
+      >
+        {breakdown && (
+          <dl className="space-y-2 text-sm">
+            {Object.entries(breakdown.data).map(([key, value]) => (
+              <div key={key} className="flex justify-between border-b border-charcoal-100 pb-2 last:border-0">
+                <dt className="text-charcoal-600">
+                  {key.replace(/([A-Z])/g, ' $1').replace(/^./, (char) => char.toUpperCase())}
+                </dt>
+                <dd className="font-semibold">{String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Modal>
+    </div>
+  )
+}
