@@ -1,0 +1,22 @@
+import { Outlet } from 'react-router-dom'
+import { ClipboardList, LayoutDashboard, ListOrdered, Package, UtensilsCrossed } from 'lucide-react'
+import Sidebar from '../../components/Sidebar'
+
+const LINKS = [
+  { to: '/restaurant', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/restaurant/orders', label: 'Orders', icon: ClipboardList },
+  { to: '/restaurant/queue', label: 'Smart Order Queue', icon: ListOrdered },
+  { to: '/restaurant/menu', label: 'Menu', icon: UtensilsCrossed },
+  { to: '/restaurant/stock', label: 'Stock', icon: Package },
+]
+
+export default function RestaurantLayout() {
+  return (
+    <div className="flex min-h-screen flex-col lg:flex-row">
+      <Sidebar title="Restaurant workspace" links={LINKS} />
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
