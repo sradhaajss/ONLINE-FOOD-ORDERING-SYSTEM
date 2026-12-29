@@ -1,0 +1,170 @@
+import { useEffect, useState } from 'react'
+import { ClipboardList, RefreshCw } from 'lucide-react'
+import { orderApi, restaurantApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import StatusBadge, { readable } from '../../components/StatusBadge'
+import PriorityBadge from '../../components/PriorityBadge'
+import EmptyState from '../../components/EmptyState'
+import ErrorState from '../../components/ErrorState'
+import LoadingState from '../../components/LoadingState'
+import { rupees } from '../../components/FoodCard'
+
+const FILTERS = ['ALL', 'PLACED', 'CONFIRMED', 'PREPARING', 'READY', 'ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']
+
+/** The restaurant owns these three transitions only. */
+const NEXT_STEP = {
+  PLACED: { status: 'CONFIRMED', label: 'Accept order' },
+  CONFIRMED: { status: 'PREPARING', label: 'Start preparing' },
+  PREPARING: { status: 'READY', label: 'Mark ready' },
+}
+
+export default function RestaurantOrders() {
+  const { restaurantId } = useAuth()
+  const toast = useToast()
+  const [orders, setOrders] = useState([])
+  const [filter, setFilter] = useState('ALL')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState(null)
+
+  const load = async () => {
+    setError('')
+    try {
+      setOrders(await restaurantApi.orders(restaurantId, filter === 'ALL' ? undefined : filter))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    setLoading(true)
+    if (restaurantId) load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurantId, filter])
+
+  const advance = async (order) => {
+    const step = NEXT_STEP[order.status]
+    if (!step) return
+    setBusyId(order.id)
+    try {
+      await orderApi.setStatus(order.id, step.status)
+      toast.success(`Order #${order.id} is now ${readable(step.status)}.`)
+      load()
+    } catch (err) {
+      // READY with every agent busy throws NoAgentAvailableException; the order
+      // stays READY and can be assigned later from the queue.
+      toast.error(err)
+      load()
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const retryAssign = async (order) => {
+    setBusyId(order.id)
+    try {
+      const updated = await restaurantApi.retryAssignment(order.id)
+      toast.success(`Order #${order.id} assigned to ${updated.agentName}.`)
+      load()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Orders</h1>
+          <p className="text-sm text-charcoal-600">
+            You control the first three steps. Delivery agents take it from ready onwards.
+          </p>
+        </div>
+        <button onClick={load} className="btn-secondary">
+          <RefreshCw size={15} /> Refresh
+        </button>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {FILTERS.map((status) => (
+          <button
+            key={status}
+            onClick={() => setFilter(status)}
+            className={`chip shrink-0 border ${
+              filter === status ? 'border-ember-300 bg-ember-50 text-ember-700' : 'border-charcoal-200 bg-white'
+            }`}
+          >
+            {status === 'ALL' ? 'All' : readable(status)}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <LoadingState label="Loading orders" rows={4} />
+      ) : orders.length ? (
+        <div className="grid gap-4">
+          {orders.map((order) => {
+            const step = NEXT_STEP[order.status]
+            return (
+              <article key={order.id} className="card p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-lg font-semibold">Order #{order.id}</h2>
+                      <StatusBadge status={order.status} />
+                      {['PLACED', 'CONFIRMED', 'PREPARING'].includes(order.status) && <PriorityBadge order={order} />}
+                    </div>
+                    <p className="mt-0.5 text-sm text-charcoal-600">
+                      {order.customerName} · {order.customerPhone} · {order.createdAt}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-display text-lg font-semibold">{rupees(order.total)}</p>
+                    <p className="text-xs text-charcoal-600">
+                      {order.paymentMethod} · {order.paymentStatus}
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="mt-3 grid gap-1 text-sm text-charcoal-600 sm:grid-cols-2">
+                  {order.items.map((item, index) => (
+                    <li key={index}>
+                      {item.quantity} × {item.name}
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-charcoal-400">
+                    {order.agentName ? `Agent: ${order.agentName} · ${order.agentVehicle}` : `Waiting ${order.waitingMinutes} min`}
+                  </p>
+                  <div className="flex gap-2">
+                    {order.status === 'READY' && !order.agentId && (
+                      <button onClick={() => retryAssign(order)} disabled={busyId === order.id} className="btn-secondary">
+                        Assign an agent
+                      </button>
+                    )}
+                    {step && (
+                      <button onClick={() => advance(order)} disabled={busyId === order.id} className="btn-primary">
+                        {busyId === order.id ? 'Updating' : step.label}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      ) : (
+        <EmptyState icon={ClipboardList} title="No orders here" description="Nothing matches this filter right now." />
+      )}
+    </div>
+  )
+}
