@@ -1,0 +1,275 @@
+import { useEffect, useState } from 'react'
+import { Pencil, Plus, Trash2, UtensilsCrossed } from 'lucide-react'
+import { catalogApi, restaurantApi } from '../../services/endpoints'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import AvailabilityBadge from '../../components/AvailabilityBadge'
+import Modal from '../../components/Modal'
+import EmptyState from '../../components/EmptyState'
+import ErrorState from '../../components/ErrorState'
+import LoadingState from '../../components/LoadingState'
+import { rupees } from '../../components/FoodCard'
+
+const BLANK = {
+  name: '',
+  description: '',
+  price: '',
+  imageUrl: '',
+  stockCount: 10,
+  lowStockThreshold: 5,
+  prepTimeMins: 15,
+  veg: false,
+  categoryId: '',
+}
+
+export default function MenuManagement() {
+  const { restaurantId } = useAuth()
+  const toast = useToast()
+
+  const [menu, setMenu] = useState([])
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [form, setForm] = useState(BLANK)
+  const [editingId, setEditingId] = useState(null)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(null)
+
+  const load = async () => {
+    setError('')
+    try {
+      const [menuData, categoryData] = await Promise.all([restaurantApi.menu(restaurantId), catalogApi.categories()])
+      setMenu(menuData)
+      setCategories(categoryData)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (restaurantId) load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurantId])
+
+  const openCreate = () => {
+    setForm({ ...BLANK, categoryId: categories[0]?.id ?? '' })
+    setEditingId(null)
+    setOpen(true)
+  }
+
+  const openEdit = (food) => {
+    setForm({
+      name: food.name,
+      description: food.description ?? '',
+      price: food.price,
+      imageUrl: food.imageUrl ?? '',
+      stockCount: food.stockCount,
+      lowStockThreshold: food.lowStockThreshold,
+      prepTimeMins: food.prepTimeMins,
+      veg: food.veg,
+      categoryId: food.categoryId ?? '',
+    })
+    setEditingId(food.id)
+    setOpen(true)
+  }
+
+  const save = async () => {
+    setBusy(true)
+    try {
+      const payload = {
+        ...form,
+        price: Number(form.price),
+        stockCount: Number(form.stockCount),
+        lowStockThreshold: Number(form.lowStockThreshold),
+        prepTimeMins: Number(form.prepTimeMins),
+        categoryId: form.categoryId ? Number(form.categoryId) : null,
+      }
+      if (editingId) await restaurantApi.updateFood(editingId, payload)
+      else await restaurantApi.addFood(restaurantId, payload)
+      toast.success(editingId ? 'Dish updated.' : `${payload.name} added to the menu.`)
+      setOpen(false)
+      load()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await restaurantApi.removeFood(confirmDelete.id)
+      toast.success(`${confirmDelete.name} removed from the menu.`)
+      setConfirmDelete(null)
+      load()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const update = (key) => (event) =>
+    setForm({ ...form, [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value })
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Menu</h1>
+          <p className="text-sm text-charcoal-600">{menu.length} dishes listed. Stock here drives what customers can order.</p>
+        </div>
+        <button onClick={openCreate} className="btn-primary">
+          <Plus size={16} /> Add dish
+        </button>
+      </div>
+
+      {loading ? (
+        <LoadingState label="Loading menu" rows={5} />
+      ) : menu.length ? (
+        <div className="card overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="border-b border-charcoal-100 text-left text-xs uppercase tracking-wide text-charcoal-400">
+              <tr>
+                <th className="px-5 py-3">Dish</th>
+                <th className="px-3 py-3">Category</th>
+                <th className="px-3 py-3">Price</th>
+                <th className="px-3 py-3">Stock</th>
+                <th className="px-3 py-3">Availability</th>
+                <th className="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-charcoal-100">
+              {menu.map((food) => (
+                <tr key={food.id}>
+                  <td className="px-5 py-3">
+                    <p className="font-medium">{food.name}</p>
+                    <p className="max-w-xs truncate text-xs text-charcoal-600">{food.description}</p>
+                  </td>
+                  <td className="px-3 py-3 text-charcoal-600">{food.categoryName}</td>
+                  <td className="px-3 py-3 font-medium">{rupees(food.price)}</td>
+                  <td className="px-3 py-3">{food.stockCount}</td>
+                  <td className="px-3 py-3">
+                    <AvailabilityBadge food={food} showAvailable />
+                  </td>
+                  <td className="px-5 py-3">
+                    <div className="flex justify-end gap-1">
+                      <button onClick={() => openEdit(food)} className="btn-ghost px-2 py-1" aria-label={`Edit ${food.name}`}>
+                        <Pencil size={15} />
+                      </button>
+                      <button
+                        onClick={() => setConfirmDelete(food)}
+                        className="btn-ghost px-2 py-1 text-red-600 hover:bg-red-50"
+                        aria-label={`Remove ${food.name}`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <EmptyState
+          icon={UtensilsCrossed}
+          title="No dishes yet"
+          description="Add your first dish so customers can start ordering."
+          actionLabel="Add dish"
+          onAction={openCreate}
+        />
+      )}
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        size="lg"
+        title={editingId ? 'Edit dish' : 'Add a dish'}
+        footer={
+          <>
+            <button onClick={() => setOpen(false)} className="btn-secondary">Cancel</button>
+            <button onClick={save} disabled={busy || !form.name || !form.price} className="btn-primary">
+              {busy ? 'Saving' : 'Save dish'}
+            </button>
+          </>
+        }
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="name">Dish name</label>
+            <input id="name" value={form.name} onChange={update('name')} className="field" />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="description">Description</label>
+            <textarea id="description" rows={2} value={form.description} onChange={update('description')} className="field resize-none" />
+          </div>
+          <div>
+            <label className="label" htmlFor="price">Price (₹)</label>
+            <input id="price" type="number" min={1} value={form.price} onChange={update('price')} className="field" />
+          </div>
+          <div>
+            <label className="label" htmlFor="categoryId">Category</label>
+            <select id="categoryId" value={form.categoryId} onChange={update('categoryId')} className="field">
+              <option value="">Uncategorised</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>{category.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="stockCount">Stock count</label>
+            <input id="stockCount" type="number" min={0} value={form.stockCount} onChange={update('stockCount')} className="field" />
+          </div>
+          <div>
+            <label className="label" htmlFor="lowStockThreshold">Low-stock threshold</label>
+            <input
+              id="lowStockThreshold"
+              type="number"
+              min={0}
+              value={form.lowStockThreshold}
+              onChange={update('lowStockThreshold')}
+              className="field"
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="prepTimeMins">Prep time (min)</label>
+            <input id="prepTimeMins" type="number" min={1} value={form.prepTimeMins} onChange={update('prepTimeMins')} className="field" />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="imageUrl">Image URL</label>
+            <input id="imageUrl" value={form.imageUrl} onChange={update('imageUrl')} className="field" placeholder="https://..." />
+          </div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" checked={form.veg} onChange={update('veg')} className="accent-emerald-600" />
+            This dish is vegetarian
+          </label>
+        </div>
+        <p className="mt-3 text-xs text-charcoal-400">
+          Stock at or below the threshold shows customers a "only N left" warning. Zero disables Add to cart.
+        </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        title={confirmDelete ? `Remove ${confirmDelete.name}?` : ''}
+        description="The dish is hidden from the menu. Past orders keep their record of it."
+        footer={
+          <>
+            <button onClick={() => setConfirmDelete(null)} className="btn-secondary">Keep it</button>
+            <button onClick={remove} disabled={busy} className="btn-danger">Remove dish</button>
+          </>
+        }
+      >
+        <p className="text-sm text-charcoal-600">You can add it again at any time.</p>
+      </Modal>
+    </div>
+  )
+}
